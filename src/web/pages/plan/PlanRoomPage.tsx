@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ReactNode } from "react";
 import { Link } from "wouter";
 import { useRooms } from "../../api.ts";
+import ShapeSection from "../../planner/shape/ShapeSection.tsx";
 import RoomSettings from "../../planner/ui/RoomSettings.tsx";
 
 // three.js and the planner only load when a room opens.
@@ -42,6 +43,7 @@ export default function PlanRoomPage({ roomId }: { roomId: number }) {
         key={roomId}
         roomId={roomId}
         roomSettings={<RoomSettings roomId={roomId} floorId={room.floorId} />}
+        editShape={<ShapeSection floorId={room.floorId} />}
       />
     </Suspense>
   );
