@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRooms } from "../../api.ts";
-import type { FloorPlan, FurnitureModel, Placement } from "../../../shared/plan.ts";
+import type { Floor, FloorPlan, FurnitureModel, Placement } from "../../../shared/plan.ts";
 import { useCreateFurniture, useFloors, useFurniture, useUpdateFurniture } from "../../planner/api.ts";
 import type { CatalogItem } from "../../planner/catalog.ts";
 import { buildRoomContext, carry, check, netFloorArea, type CheckResult } from "../../planner/geometry.ts";
@@ -17,6 +17,9 @@ import { LayoutsSection } from "../../planner/ui/LayoutsSection.tsx";
 import { PieceEditor } from "../../planner/ui/PieceEditor.tsx";
 import { autoPlace, duplicate, fromCatalog, fromModel, lookOf, newModelInput } from "../../planner/ui/pieces.ts";
 import { RoomTab } from "../../planner/ui/RoomTab.tsx";
+import { ShapeOverlay } from "../../planner/shape/ShapeOverlay.tsx";
+import { ShapePanel } from "../../planner/shape/ShapePanel.tsx";
+import { ShapeEditContext, useShapeEditor } from "../../planner/shape/useShapeEditor.ts";
 import { turn90 } from "../../planner/ui/units.ts";
 import { useLayoutEditor } from "../../planner/ui/useLayoutEditor.ts";
 
@@ -51,7 +54,7 @@ export default function RoomPlanner({ roomId, roomSettings, editShape, className
       </Centered>
     );
   }
-  return <Planner key={`${found.floor.id}:${found.planRoom.key}`} roomId={roomId} name={name} plan={found.floor.plan} roomKey={found.planRoom.key} roomSettings={roomSettings} editShape={editShape} className={className} />;
+  return <Planner key={`${found.floor.id}:${found.planRoom.key}`} roomId={roomId} name={name} floor={found.floor} plan={found.floor.plan} roomKey={found.planRoom.key} roomSettings={roomSettings} editShape={editShape} className={className} />;
 }
 
 function Centered({ children, className = "" }: { children: ReactNode; className?: string }) {
@@ -84,6 +87,7 @@ type Tab = "furnish" | "room";
 interface PlannerProps {
   roomId: number;
   name: string;
+  floor: Floor;
   plan: FloorPlan;
   roomKey: string;
   roomSettings?: ReactNode;
@@ -91,7 +95,10 @@ interface PlannerProps {
   className: string;
 }
 
-function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, className }: PlannerProps) {
+function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, editShape, className }: PlannerProps) {
+  // Task G: while the shape editor is open the planner shows its draft, so furniture warnings follow it live.
+  const shape = useShapeEditor(floor, roomKey);
+  const plan = shape.session?.draft ?? savedPlan;
   const ed = useLayoutEditor(roomId);
   const { doc, commit } = ed;
   const furniture = useFurniture();
@@ -117,15 +124,16 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
   const area = useMemo(() => netFloorArea(plan, roomKey), [plan, roomKey]);
 
   // Latest values for event handlers that outlive a render.
-  const latest = useRef({ doc, ctx, sel, commit, undo: ed.undo, mode });
+  const latest = useRef({ doc, ctx, sel, commit, undo: ed.undo, mode, shapeEditing: shape.editing });
   useLayoutEffect(() => {
-    latest.current = { doc, ctx, sel, commit, undo: ed.undo, mode };
+    latest.current = { doc, ctx, sel, commit, undo: ed.undo, mode, shapeEditing: shape.editing };
   });
 
   /* ---- scene ---- */
   const stageRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const ctrl = useRef<PlannerController | null>(null);
+  const [ctrlReady, setCtrlReady] = useState<PlannerController | null>(null);
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -137,6 +145,7 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
       return;
     }
     ctrl.current = c;
+    setCtrlReady(c);
     const offs = [
       c.on("select", (id) => {
         setSelected(id);
@@ -157,6 +166,7 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
       for (const off of offs) off();
       c.dispose();
       ctrl.current = null;
+      setCtrlReady(null);
     };
     // The controller lives as long as the page; plan/room changes go through setPlan below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -174,6 +184,16 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
       /* ignore */
     }
   }, [show]);
+  // Shape editing: plan view, furniture dimmed and not selectable, the panel shows the editor.
+  useEffect(() => {
+    ctrl.current?.setShapeEditing(shape.editing);
+    if (!shape.editing) return;
+    setMode("plan");
+    setMeasuring(false);
+    setSelected(null);
+    setSheetMin(false);
+    setHint("Editing the shape: tap a wall, door, window or fixture, then drag its handles");
+  }, [shape.editing]);
   // Drop a selection whose piece is gone (undo, reload).
   useEffect(() => {
     if (selected && !doc.placements.some((p) => p.id === selected)) setSelected(null);
@@ -254,6 +274,7 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       const L = latest.current;
+      if (L.shapeEditing) return; // the shape panel has its own keys
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         L.undo();
@@ -299,6 +320,17 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
     <div className={`flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg)] min-[900px]:grid min-[900px]:grid-cols-[minmax(0,1fr)_360px] ${className}`}>
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div ref={stageRef} className="absolute inset-0" />
+        {shape.session && mode === "plan" && ctrlReady && (
+          <ShapeOverlay
+            ctrl={ctrlReady}
+            plan={shape.session.draft}
+            roomKey={roomKey}
+            sel={shape.session.sel}
+            onSelect={shape.select}
+            onDragStart={shape.checkpoint}
+            onDrag={(p) => shape.change(p, false)}
+          />
+        )}
         <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-wrap items-center gap-2">
           <h1 className={`pointer-events-auto px-3 py-2 text-[13px] font-bold whitespace-nowrap min-[900px]:text-[15px] ${chip}`}>
             {name} <small className="font-normal text-[var(--muted)]">· {area.toFixed(1)} m²</small>
@@ -316,7 +348,7 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
               </button>
             ))}
           </div>
-          {mode !== "walk" && (
+          {mode !== "walk" && !shape.editing && (
             <button
               type="button"
               aria-pressed={measuring}
@@ -326,7 +358,7 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
               Measure
             </button>
           )}
-          <button type="button" onClick={ed.undo} disabled={!ed.canUndo} className={`pointer-events-auto min-h-11 cursor-pointer px-3 text-sm text-[var(--fg)] disabled:cursor-default disabled:opacity-40 ${chip}`}>
+          <button type="button" onClick={ed.undo} disabled={!ed.canUndo} hidden={shape.editing} className={`pointer-events-auto min-h-11 cursor-pointer px-3 text-sm text-[var(--fg)] disabled:cursor-default disabled:opacity-40 ${chip}`}>
             Undo
           </button>
           <SaveChip status={ed.status} className={`pointer-events-auto ${chip}`} />
@@ -367,6 +399,12 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
         >
           <span className="h-[5px] w-11 rounded-full bg-[var(--field-border)]" />
         </button>
+        {shape.editing ? (
+          <div className="min-h-0 flex-1 overflow-y-auto px-4" aria-label="Shape editor">
+            <ShapePanel editor={shape} roomKey={roomKey} />
+          </div>
+        ) : (
+        <>
         <div role="tablist" aria-label="Panel" className="flex border-b border-[var(--line)]">
           {(
             [
@@ -441,18 +479,22 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
               )}
             </FurnishTab>
           ) : (
-            <RoomTab
-              plan={plan}
-              roomKey={roomKey}
-              show={show}
-              onShow={(s) => setShowState((o) => ({ ...o, ...s }))}
-              onClearMeasure={() => ctrl.current?.clearMeasure()}
-              onFit={() => ctrl.current?.fit()}
-              editShape={editShape}
-              roomSettings={roomSettings}
-            />
+            <ShapeEditContext.Provider value={{ start: shape.start, editing: shape.editing }}>
+              <RoomTab
+                plan={plan}
+                roomKey={roomKey}
+                show={show}
+                onShow={(s) => setShowState((o) => ({ ...o, ...s }))}
+                onClearMeasure={() => ctrl.current?.clearMeasure()}
+                onFit={() => ctrl.current?.fit()}
+                editShape={editShape}
+                roomSettings={roomSettings}
+              />
+            </ShapeEditContext.Provider>
           )}
         </div>
+        </>
+        )}
       </aside>
     </div>
   );

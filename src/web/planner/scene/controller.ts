@@ -23,6 +23,7 @@ import {
 } from "../geometry.ts";
 import { buildPiece, disposeGroup, type RailEnd as MeshRailEnd } from "../kinds/index.ts";
 import { buildRoomMeshes, createPlannerLights, cutAwayWalls, type RoomLabel, type RoomMeshes } from "../roomMeshes.ts";
+import { dimGroup, planViewOf, type PlanView } from "./shapeEditLayer.ts";
 
 export type PlannerMode = "plan" | "orbit" | "walk";
 export interface ShowOptions {
@@ -49,6 +50,8 @@ export interface PlannerEvents {
   change: (placements: Placement[], movedId: string) => void;
   drag: (active: boolean) => void;
   measure: (active: boolean) => void;
+  /** Plan view was drawn with a new camera or size (the shape editor's overlay follows it). */
+  view: () => void;
 }
 
 type LabelKind = "dim" | "contour" | "note" | "name" | "clr" | "ms";
@@ -100,6 +103,7 @@ export class PlannerController {
     change: new Set(),
     drag: new Set(),
     measure: new Set(),
+    view: new Set(),
   };
 
   private plan: FloorPlan;
@@ -120,6 +124,8 @@ export class PlannerController {
   private meas: [number, number, number, number][] = [];
   private mStart: [number, number] | null = null;
   private bounds: Rect = [0, 0, 1, 1];
+  /** Shape editor on: furniture dimmed and not pickable, no clearance lines. */
+  private shapeEditing = false;
 
   private dirty = true;
   private syncQueued = false;
@@ -317,6 +323,25 @@ export class PlannerController {
     this.dirty = true;
   }
 
+  /** The canvas (the shape editor listens to taps on it). */
+  get canvas(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
+
+  /** Plan → screen transform of the plan view (CSS pixels of the container), or null in 3D / walk. */
+  planView(): PlanView | null {
+    return this.mode === "plan" ? planViewOf(this.ocam, this.width, this.height) : null;
+  }
+
+  /** Shape editing: dims the furniture, stops picking it and hides clearance lines. */
+  setShapeEditing(on: boolean): void {
+    if (on === this.shapeEditing) return;
+    this.shapeEditing = on;
+    if (on && this.measuring) this.toggleMeasure();
+    for (const e of this.pieces.values()) e.key = ""; // rebuild every piece with / without dimming
+    this.queueSync();
+  }
+
   /** Warning results of the last sync, by placement id. */
   getChecks(): ReadonlyMap<string, CheckResult> {
     return this.checks;
@@ -451,6 +476,7 @@ export class PlannerController {
         old.group.removeFromParent();
       }
       const group = buildPiece(p, { highlight: hl, selected: sel, baseZ, ctx: ends ? { ends } : undefined });
+      if (this.shapeEditing) dimGroup(group);
       this.furnG.add(group);
       let label = old?.label;
       if (label) {
@@ -474,7 +500,7 @@ export class PlannerController {
     disposeGroup(this.clrG);
     for (const l of this.clrLabels) l.el.remove();
     this.clrLabels = [];
-    const sel = this.selected ? this.placements.find((p) => p.id === this.selected) : undefined;
+    const sel = this.selected && !this.shapeEditing ? this.placements.find((p) => p.id === this.selected) : undefined;
     if (!sel) return;
     const g = gaps(this.ctx, this.placements, sel);
     const mat = new THREE.LineBasicMaterial({ color: 0xb39500 });
@@ -578,6 +604,7 @@ export class PlannerController {
     const cam = this.camera();
     this.renderer.render(this.scene, cam);
     this.placeLabels(cam);
+    if (this.mode === "plan") this.emit("view");
   };
 
   private V = new THREE.Vector3();
@@ -654,7 +681,7 @@ export class PlannerController {
       this.planControls.enabled = this.orbitControls.enabled = false;
       return;
     }
-    const id = this.pickPiece();
+    const id = this.shapeEditing ? null : this.pickPiece();
     this.pend = null;
     if (!id) return;
     if (id === this.selected) {
@@ -717,7 +744,7 @@ export class PlannerController {
       }
     } else if (this.down && this.mode !== "walk" && !this.measuring && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) < 5) {
       if (this.pend) this.select(this.pend);
-      else if (this.selected) this.select(null);
+      else if (this.selected && !this.shapeEditing) this.select(null);
     }
     this.pend = null;
     this.down = null;

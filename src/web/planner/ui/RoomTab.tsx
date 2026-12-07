@@ -1,4 +1,4 @@
-/** The Room tab: facts, show toggles, the shape editor's entry (Task G) and the room settings slot (Task F). */
+/** The Room tab: facts, the room settings slot (Task F), the shape editor's entry and history (Task G), show toggles. */
 import { useMemo, type ReactNode } from "react";
 import type { FloorPlan } from "../../../shared/plan.ts";
 import type { ShowOptions } from "../scene/controller.ts";
@@ -37,6 +37,16 @@ export function RoomTab({ plan, roomKey, show, onShow, onClearMeasure, onFit, ed
       </table>
       {note ? <p className="mt-2.5 border-t border-[var(--line)] pt-2.5 text-[12.5px] text-[var(--muted)]">{note}</p> : null}
 
+      {roomSettings ? (
+        <>
+          <H2>Room settings</H2>
+          {roomSettings}
+        </>
+      ) : null}
+
+      <H2>Shape</H2>
+      {editShape ?? <Note>Walls, doors, windows and fixed parts come from the floor plan. Editing the shape here comes soon.</Note>}
+
       <H2>Show</H2>
       <Check label="Wall dimensions and headroom lines" checked={show.dims} onChange={(v) => onShow({ dims: v })} />
       <Check label="Ceiling in 3D view" checked={show.ceiling} onChange={(v) => onShow({ ceiling: v })} />
@@ -45,16 +55,6 @@ export function RoomTab({ plan, roomKey, show, onShow, onClearMeasure, onFit, ed
         <Btn onClick={onClearMeasure}>Clear measurements</Btn>
         {onFit && <Btn onClick={onFit}>Centre the room</Btn>}
       </div>
-
-      <H2>Shape</H2>
-      {editShape ?? <Note>Walls, doors, windows and fixed parts come from the floor plan. Editing the shape here comes soon.</Note>}
-
-      {roomSettings ? (
-        <>
-          <H2>Room settings</H2>
-          {roomSettings}
-        </>
-      ) : null}
     </div>
   );
 }
