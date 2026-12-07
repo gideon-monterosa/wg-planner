@@ -50,3 +50,18 @@ export function ScoreChip({ items, onOpen, className = "" }: { items: DesignChec
     </button>
   );
 }
+
+/** The score next to the Check tab's label on phones, where the toolbar has no room for the score chip. */
+export function TabScore({ items }: { items: DesignCheckItem[] }) {
+  const { good, total } = designScore(items);
+  const worst: DesignStatus = items.some((i) => i.status === "bad") ? "bad" : items.some((i) => i.status === "mid") ? "mid" : "ok";
+  const dot = worst === "bad" ? "bg-[#c0281b]" : worst === "mid" ? "bg-[#ff7a00]" : "bg-[#3a9a4a]";
+  return (
+    <span className="ml-1.5 inline-flex items-center gap-1 text-xs font-normal tabular-nums min-[640px]:hidden">
+      <span aria-hidden="true" className={`size-2 rounded-full ${dot}`} />
+      <span className="sr-only">, </span>
+      {good}/{total}
+      <span className="sr-only"> good</span>
+    </span>
+  );
+}

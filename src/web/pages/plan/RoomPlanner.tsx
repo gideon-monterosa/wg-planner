@@ -22,7 +22,7 @@ import { ShapePanel } from "../../planner/shape/ShapePanel.tsx";
 import { ShapeEditContext, useShapeEditor } from "../../planner/shape/useShapeEditor.ts";
 import { turn90 } from "../../planner/ui/units.ts";
 import { useLayoutEditor } from "../../planner/ui/useLayoutEditor.ts";
-import { CheckTab, ScoreChip } from "../../planner/ui/CheckTab.tsx";
+import { CheckTab, ScoreChip, TabScore } from "../../planner/ui/CheckTab.tsx";
 import { useDesignCheck } from "../../planner/ui/useDesignCheck.ts";
 
 export interface RoomPlannerProps {
@@ -135,6 +135,7 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
 
   /* ---- scene ---- */
   const stageRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const ctrl = useRef<PlannerController | null>(null);
   const [ctrlReady, setCtrlReady] = useState<PlannerController | null>(null);
@@ -175,6 +176,16 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
     // The controller lives as long as the page; plan/room changes go through setPlan below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // The toolbar floats over the top of the canvas: fit the room below it (it wraps on narrow screens).
+  useEffect(() => {
+    const bar = barRef.current;
+    if (!bar || !ctrlReady) return;
+    const update = () => ctrlReady.setInsetTop(bar.offsetTop + bar.offsetHeight);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  }, [ctrlReady]);
   useEffect(() => ctrl.current?.setPlan(plan, roomKey), [plan, roomKey]);
   useEffect(() => ctrl.current?.setPlacements(doc.placements), [doc.placements]);
   useEffect(() => ctrl.current?.setClosedDoors(doc.closedDoors), [doc.closedDoors]);
@@ -335,13 +346,14 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
             onDrag={(p) => shape.change(p, false)}
           />
         )}
-        <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-wrap items-center gap-2">
-          <h1 className={`pointer-events-auto px-3 py-2 text-[13px] font-bold whitespace-nowrap min-[900px]:text-[15px] ${chip}`}>
+        <div ref={barRef} className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-wrap items-center gap-1.5 min-[640px]:gap-2">
+          {/* Phones: the app bar above already shows the room's name (and the area is in the Room tab). */}
+          <h1 className={`pointer-events-auto px-3 py-2 text-[13px] font-bold whitespace-nowrap max-[639px]:sr-only min-[900px]:text-[15px] ${chip}`}>
             {name} <small className="font-normal text-[var(--muted)]">· {area.toFixed(1)} m²</small>
           </h1>
           <ScoreChip
             items={design}
-            className={`pointer-events-auto ${chip}`}
+            className={`pointer-events-auto max-[639px]:hidden ${chip}`}
             onOpen={() => {
               setTab("check");
               setSheetMin(false);
@@ -354,7 +366,7 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
                 type="button"
                 aria-pressed={mode === m}
                 onClick={() => chooseMode(m)}
-                className={`min-h-11 cursor-pointer rounded-lg px-3 text-sm ${mode === m ? "bg-[var(--fg)] text-[var(--bg)]" : "text-[var(--fg)]"}`}
+                className={`min-h-11 cursor-pointer rounded-lg px-2.5 text-sm min-[640px]:px-3 ${mode === m ? "bg-[var(--fg)] text-[var(--bg)]" : "text-[var(--fg)]"}`}
               >
                 {label}
               </button>
@@ -370,8 +382,19 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
               Measure
             </button>
           )}
-          <button type="button" onClick={ed.undo} disabled={!ed.canUndo} hidden={shape.editing} className={`pointer-events-auto min-h-11 cursor-pointer px-3 text-sm text-[var(--fg)] disabled:cursor-default disabled:opacity-40 ${chip}`}>
-            Undo
+          <button
+            type="button"
+            onClick={ed.undo}
+            disabled={!ed.canUndo}
+            hidden={shape.editing}
+            title="Undo (Ctrl+Z)"
+            className={`pointer-events-auto inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 px-2.5 text-sm text-[var(--fg)] disabled:cursor-default disabled:opacity-40 min-[640px]:px-3 ${chip}`}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 14 4 9l5-5" />
+              <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+            </svg>
+            <span className="max-[639px]:sr-only">Undo</span>
           </button>
           <SaveChip status={ed.status} className={`pointer-events-auto ${chip}`} />
         </div>
@@ -390,7 +413,7 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
           aria-live="polite"
           className={`pointer-events-none absolute bottom-3.5 left-1/2 max-w-[92%] -translate-x-1/2 px-3 py-1.5 text-center text-xs text-[var(--muted)] transition-opacity duration-500 motion-reduce:transition-none min-[640px]:text-[13px] ${chip} ${
             hint ? "opacity-100" : "opacity-0"
-          } ${mode === "walk" ? "!left-auto right-2.5 translate-x-0" : ""}`}
+          } ${mode === "walk" ? "!left-auto right-2.5 max-w-[calc(100%-170px)] translate-x-0" : ""}`}
         >
           {hint}
         </div>
@@ -407,7 +430,7 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
           onClick={() => setSheetMin((v) => !v)}
           aria-label={sheetMin ? "Expand panel" : "Collapse panel"}
           aria-expanded={!sheetMin}
-          className="flex min-h-6 w-full cursor-pointer items-center justify-center pt-1.5 min-[900px]:hidden"
+          className="flex min-h-8 w-full cursor-pointer items-center justify-center min-[900px]:hidden"
         >
           <span className="h-[5px] w-11 rounded-full bg-[var(--field-border)]" />
         </button>
@@ -437,13 +460,13 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
               className={`min-h-11 flex-1 cursor-pointer border-b-[3px] px-1 py-2.5 font-medium ${tab === t ? "border-[var(--fg)] text-[var(--fg)]" : "border-transparent text-[var(--muted)]"}`}
             >
               {label}
+              {t === "check" && design && <TabScore items={design} />}
             </button>
           ))}
         </div>
         <div ref={panelRef} className="min-h-0 flex-1 overflow-y-auto px-4 pt-3.5" role="tabpanel">
           {tab === "furnish" ? (
             <FurnishTab>
-              <DoorsSection ctx={ctx} closedDoors={doc.closedDoors} onToggle={toggleDoor} />
               {sel ? (
                 <>
                   <PieceEditor
@@ -474,9 +497,18 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
               ) : (
                 <p className="my-1.5 text-[13px] text-[var(--muted)]">Tap a piece to select it.</p>
               )}
+              <DoorsSection ctx={ctx} closedDoors={doc.closedDoors} onToggle={toggleDoor} />
               <LibrarySection models={furniture.data} onPlace={(m) => add(fromModel(m))} onToggleStatus={toggleStatus} />
               <CatalogSection onAdd={(it: CatalogItem) => add(fromCatalog(it))} />
-              <InRoomSection placements={doc.placements} checks={checks} selected={selected} onSelect={setSelected} />
+              <InRoomSection
+                placements={doc.placements}
+                checks={checks}
+                selected={selected}
+                onSelect={(id) => {
+                  setSelected(id);
+                  panelRef.current?.scrollTo({ top: 0 });
+                }}
+              />
               {ed.layouts && (
                 <LayoutsSection
                   roomId={roomId}

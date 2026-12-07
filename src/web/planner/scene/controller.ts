@@ -18,7 +18,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { FloorPlan, Placement, Rect } from "../../../shared/plan.ts";
 import {
-  aabb, buildRoomContext, carry, ceilingIn, check, gaps, inPlacement, isFloorPiece, isFree, placementZ0, roomFocus, snapToWalls, type CheckResult,
+  aabb, buildRoomContext, carry, ceilingIn, check, gaps, inPlacement, isFloorPiece, isFree, isOnFloor, placementZ0, roomFocus, snapToWalls, type CheckResult,
   type RoomContext,
 } from "../geometry.ts";
 import { roomOpenings } from "../designCheck.ts";
@@ -65,8 +65,9 @@ interface Label {
 
 const LABEL_STYLE: Record<LabelKind, string> = {
   dim: "background:#fff;padding:1px 4px;border-radius:4px;border:1px solid #151515;font-variant-numeric:tabular-nums",
-  contour: "color:#7a6600;text-shadow:0 0 3px #fff,0 0 3px #fff",
-  note: "color:#6b6b66;text-shadow:0 0 3px #fff",
+  // On a light pill: these sit on parquet, tiles or (dark mode) dark neighbouring floors.
+  contour: "color:#5c4d00;background:#fffd;padding:0 3px;border-radius:3px",
+  note: "color:#4a4a46;background:#fffd;padding:0 3px;border-radius:3px",
   name: "font-weight:500;text-shadow:0 0 3px #fff,0 0 3px #fff",
   clr: "background:#ffe600;padding:1px 5px;border-radius:4px;font-weight:700;font-variant-numeric:tabular-nums",
   ms: "background:#151515;color:#fff;padding:2px 6px;border-radius:5px;font-weight:700",
@@ -119,6 +120,9 @@ export class PlannerController {
   private mode: PlannerMode;
   private show: ShowOptions;
   private room: RoomMeshes | null = null;
+  private insetTop = 0;
+  /** The colour scheme the room meshes were built for. */
+  private roomDark = false;
   private roomLabels: Label[] = [];
   private pieces = new Map<string, PieceEntry>();
   private checks = new Map<string, CheckResult>();
@@ -311,6 +315,14 @@ export class PlannerController {
     this.drawMeasure();
   }
 
+  /** Pixels at the top of the view covered by the page's toolbar; plan and 3D fit the room below them. */
+  setInsetTop(px: number): void {
+    const v = Math.max(0, Math.round(px));
+    if (v === this.insetTop) return;
+    this.insetTop = v;
+    this.resize();
+  }
+
   /** Resets the view to the whole room (plan zoom 1, orbit camera at its start). */
   fit(): void {
     const [x0, y0, x1, y1] = this.bounds;
@@ -393,6 +405,11 @@ export class PlannerController {
       c = new THREE.Color(dark ? 0x1a1917 : 0xecebe7);
     }
     this.scene.background = c;
+    // Neighbouring floors and dimension lines follow the colour scheme (after the first build).
+    if (this.room && this.roomDark !== dark) {
+      this.rebuildRoom();
+      this.queueSync();
+    }
     this.dirty = true;
   };
 
@@ -422,7 +439,8 @@ export class PlannerController {
   private rebuildRoom() {
     this.disposeRoom();
     this.ctx = buildRoomContext(this.plan, this.roomKey, this.closedDoors);
-    const rm = buildRoomMeshes(this.plan, { focus: this.roomKey, closedDoors: this.closedDoors });
+    this.roomDark = this.mql?.matches ?? false;
+    const rm = buildRoomMeshes(this.plan, { focus: this.roomKey, closedDoors: this.closedDoors, dark: this.roomDark });
     this.room = rm;
     this.bounds = rm.bounds;
     this.scene.add(rm.room, rm.slope, rm.contours, rm.dims, rm.ceiling);
@@ -572,18 +590,24 @@ export class PlannerController {
     this.width = w;
     this.height = h;
     this.renderer.setSize(w, h, false);
+    // The toolbar covers the top `inset` pixels: plan and 3D centre the room in the part below it.
+    const inset = Math.min(this.insetTop, h * 0.4);
     this.pcam.aspect = this.wcam.aspect = w / h;
+    if (inset > 0) this.pcam.setViewOffset(w, h + inset, 0, 0, w, h);
+    else this.pcam.clearViewOffset();
     this.pcam.updateProjectionMatrix();
     this.wcam.updateProjectionMatrix();
     const [x0, y0, x1, y1] = this.bounds;
     const bw = x1 - x0 + 3.1;
     const bh = y1 - y0 + 2.6;
-    const a = w / h;
+    const vh = h - inset;
+    const a = w / vh;
     const hh = bw / a > bh ? bw / a / 2 : bh / 2;
-    this.ocam.left = -hh * a;
-    this.ocam.right = hh * a;
-    this.ocam.top = hh;
-    this.ocam.bottom = -hh;
+    const perPx = (2 * hh) / vh;
+    this.ocam.left = (-perPx * w) / 2;
+    this.ocam.right = (perPx * w) / 2;
+    this.ocam.top = perPx * (inset + vh / 2);
+    this.ocam.bottom = this.ocam.top - perPx * h;
     this.ocam.updateProjectionMatrix();
     this.dirty = true;
   }
@@ -634,7 +658,9 @@ export class PlannerController {
       const on = m !== "walk" && !(l.minor && hideMinor) && (l.kind === "note" || this.show.dims);
       place(l, on);
     }
-    for (const e of this.pieces.values()) place(e.label, this.show.names && m === "plan");
+    // The selected piece's clearance labels sit on its name: its name is in the panel, so drop the label then.
+    const clr = this.clrLabels.length > 0;
+    for (const [id, e] of this.pieces) place(e.label, this.show.names && m === "plan" && !this.shapeEditing && !(clr && id === this.selected));
     for (const l of this.clrLabels) place(l, m !== "walk");
     for (const l of this.measLabels) place(l, m !== "walk");
   }
@@ -778,25 +804,85 @@ export class PlannerController {
     });
   }
 
-  /** Start walking just inside a door (open ones first), looking into the room; keep the spot if it's still fine. */
+  /** Eye-level line of sight at (x, y): on the floor and not inside a tall fixture (curtain, post…) or tall piece. */
+  private seeThrough(x: number, y: number): boolean {
+    if (!isOnFloor(this.ctx, x, y)) return false;
+    const hit = (r: Rect) => x > r[0] && x < r[2] && y > r[1] && y < r[3];
+    if (this.ctx.fixtures.some((f) => f.solid && f.z1 > 1.4 && f.z0 < 1.4 && hit(f.rect))) return false;
+    return !this.placements.some((p) => isFloorPiece(p) && p.h > 1.4 && inPlacement(p, x, y));
+  }
+
+  /**
+   * The look direction (walk yaw) from (x, y) with the most open view, and its score: the clear sightline averaged over a ~50°
+   * field of view, plus a bonus for a window in sight. `inward`: only directions into the room from a door.
+   */
+  private bestView(x: number, y: number, inward?: readonly [number, number]): { yaw: number; score: number } {
+    const N = 72;
+    const dir = (yaw: number) => [-Math.sin(yaw), -Math.cos(yaw)] as const;
+    const dist: number[] = [];
+    for (let i = 0; i < N; i++) {
+      const [dx, dy] = dir((i / N) * Math.PI * 2);
+      let d = 0;
+      while (d < 8 && this.seeThrough(x + dx * (d + 0.1), y + dy * (d + 0.1))) d += 0.1;
+      dist.push(d);
+    }
+    const windows = roomOpenings(this.ctx).filter((o) => o.kind === "window");
+    let best = 0;
+    let bestScore = -Infinity;
+    for (let i = 0; i < N; i++) {
+      const yaw = (i / N) * Math.PI * 2;
+      const [dx, dy] = dir(yaw);
+      if (inward && dx * inward[0] + dy * inward[1] < 0.3) continue;
+      let sum = 0;
+      for (let k = -5; k <= 5; k++) sum += dist[(i + k + N) % N]!;
+      let score = sum / 11;
+      for (const w of windows) {
+        const wx = w.center[0] - x;
+        const wy = w.center[1] - y;
+        const len = Math.hypot(wx, wy);
+        const cos = (wx * dx + wy * dy) / (len || 1);
+        // In view (within ~25°) and not hidden behind a curtain, post or wardrobe.
+        if (cos > Math.cos((25 * Math.PI) / 180) && dist[i]! >= len * cos - 0.3) score += 2.5 * cos;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        best = yaw;
+      }
+    }
+    return { yaw: best, score: bestScore };
+  }
+
+  /**
+   * Start walking just inside the door with the best view (open doors preferred), looking towards the most open part of the room (and its
+   * window); keep the spot if it's still fine.
+   */
   private enterWalk() {
     if (this.walkPlaced && this.walkable(this.walk.x, this.walk.y)) return;
     const [x0, y0, x1, y1] = this.ctx.bounds;
     const [cx, cy] = roomFocus(this.ctx);
-    const lookAt = (x: number, y: number, tx: number, ty: number) => Math.atan2(-(tx - x) || -0.01, -(ty - y) || -0.01);
-    const doors = roomOpenings(this.ctx).filter((o) => o.kind === "door");
-    for (const d of [...doors.filter((o) => !o.closed), ...doors.filter((o) => o.closed)]) {
-      for (const k of [0.5, 0.7, 0.9, 1.2, 1.5]) {
+    // The first walkable spot inside each door; the one with the most open view wins. Doors into the room's main
+    // part (its largest rectangle) get a head start, and so do doors in use: you'd rather not start in an alcove.
+    const main = this.ctx.rects.toSorted((a, b) => (b[2] - b[0]) * (b[3] - b[1]) - (a[2] - a[0]) * (a[3] - a[1]))[0];
+    const inMain = (x: number, y: number) => !!main && x >= main[0] && x <= main[2] && y >= main[1] && y <= main[3];
+    let pick: { x: number; y: number; yaw: number; score: number } | null = null;
+    for (const d of roomOpenings(this.ctx).filter((o) => o.kind === "door")) {
+      spots: for (const k of [0.5, 0.7, 0.9, 1.2, 1.5]) {
         for (const s of [0, 0.2, -0.2, 0.4, -0.4]) {
           // k into the room, s along the wall (the inward normal turned 90°).
           const x = d.center[0] + d.inward[0] * k - d.inward[1] * s;
           const y = d.center[1] + d.inward[1] * k + d.inward[0] * s;
           if (!this.walkable(x, y)) continue;
-          this.walk = { x, y, yaw: lookAt(x, y, cx, cy), pitch: 0.02 };
-          this.walkPlaced = true;
-          return;
+          const v = this.bestView(x, y, d.inward);
+          const score = v.score + (d.closed ? 0 : 0.5) + (inMain(x, y) ? 1.5 : 0);
+          if (!pick || score > pick.score) pick = { x, y, yaw: v.yaw, score };
+          break spots;
         }
       }
+    }
+    if (pick) {
+      this.walk = { x: pick.x, y: pick.y, yaw: pick.yaw, pitch: 0.02 };
+      this.walkPlaced = true;
+      return;
     }
     // No usable door: the walkable spot nearest to the room's focus, on a 10 cm grid.
     let best: [number, number] = [cx, cy];
@@ -810,7 +896,7 @@ export class PlannerController {
         }
       }
     }
-    this.walk = { x: best[0], y: best[1], yaw: lookAt(best[0], best[1], (x0 + x1) / 2, (y0 + y1) / 2), pitch: 0.02 };
+    this.walk = { x: best[0], y: best[1], yaw: this.bestView(best[0], best[1]).yaw, pitch: 0.02 };
     this.walkPlaced = true;
   }
 

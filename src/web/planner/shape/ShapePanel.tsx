@@ -78,11 +78,14 @@ export function ShapePanel({ editor, roomKey }: { editor: ShapeEditor; roomKey: 
     <div className="pb-7">
       <div className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-1.5 border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2">
         <h2 className="mr-auto text-base font-semibold">Edit shape</h2>
-        <Btn onClick={editor.undo} disabled={!s.undo.length}>Undo</Btn>
-        <Btn onClick={() => (!editor.dirty || window.confirm("Discard your changes to the shape?")) && editor.cancel()}>Cancel</Btn>
-        <Btn variant="primary" onClick={() => void editor.submit()} disabled={s.saving || !editor.dirty}>
-          {s.saving ? "Saving…" : "Save shape"}
-        </Btn>
+        {/* One group, so a narrow panel wraps the buttons together under the heading instead of breaking "Save shape". */}
+        <div className="ml-auto flex gap-1.5 whitespace-nowrap">
+          <Btn onClick={editor.undo} disabled={!s.undo.length}>Undo</Btn>
+          <Btn onClick={() => (!editor.dirty || window.confirm("Discard your changes to the shape?")) && editor.cancel()}>Cancel</Btn>
+          <Btn variant="primary" onClick={() => void editor.submit()} disabled={s.saving || !editor.dirty}>
+            {s.saving ? "Saving…" : "Save shape"}
+          </Btn>
+        </div>
       </div>
 
       {s.conflict && (
