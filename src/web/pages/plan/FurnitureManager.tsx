@@ -6,9 +6,9 @@ import type { FurnitureModel } from "../../../shared/plan.ts";
 import type { Person } from "../../../shared/types.ts";
 import { useDeleteFurniture, useFurniture, useUpdateFurniture } from "../../planner/api.ts";
 
-const FIELD = "min-h-10 w-full rounded-lg border border-[var(--field-border)] bg-transparent px-2.5 py-1.5";
+const FIELD = "min-h-11 w-full rounded-lg border border-[var(--field-border)] bg-transparent px-2.5 py-1.5";
 const LABEL = "mb-1 block text-sm text-[var(--muted)]";
-const BTN = "inline-flex min-h-10 items-center justify-center rounded-lg px-3 hover:bg-[var(--line)]/40";
+const BTN = "inline-flex min-h-11 items-center justify-center rounded-lg px-3 hover:bg-[var(--line)]/40";
 
 const cm = (m: number) => Math.round(m * 100);
 
@@ -37,7 +37,7 @@ function StatusToggle({ model }: { model: FurnitureModel }) {
             aria-checked={on}
             disabled={update.isPending}
             onClick={() => !on && update.mutate({ id: model.id, status: s })}
-            className={`min-h-9 px-2.5 first:rounded-l-lg last:rounded-r-lg ${on ? "bg-[var(--accent-fill)] text-white" : "text-[var(--muted)]"}`}
+            className={`min-h-11 px-2.5 first:rounded-l-lg last:rounded-r-lg ${on ? "bg-[var(--accent-fill)] text-white" : "text-[var(--muted)]"}`}
           >
             {s === "own" ? "Own" : "Considering"}
           </button>
@@ -130,7 +130,7 @@ function EditForm({ model, people, onDone }: { model: FurnitureModel; people: Pe
       {error && <p role="alert" className="col-span-2 text-sm text-[var(--danger)] md:col-span-4">{error}</p>}
       <div className="col-span-2 flex justify-end gap-2 md:col-span-4">
         <button type="button" className={BTN} onClick={onDone}>Cancel</button>
-        <button type="submit" disabled={update.isPending} className="inline-flex min-h-10 items-center rounded-lg bg-[var(--accent-fill)] px-4 font-medium text-white disabled:opacity-50">
+        <button type="submit" disabled={update.isPending} className="inline-flex min-h-11 items-center rounded-lg bg-[var(--accent-fill)] px-4 font-medium text-white disabled:opacity-50">
           Save
         </button>
       </div>
@@ -186,7 +186,7 @@ export default function FurnitureManager() {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2">
-        <Link href="/plan" aria-label="Back to the floor plan" className="-ml-2 inline-flex min-h-10 min-w-10 items-center justify-center rounded text-xl">
+        <Link href="/plan" aria-label="Back to the floor plan" className="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded text-xl">
           ←
         </Link>
         <h1 className="text-xl font-semibold">My furniture</h1>

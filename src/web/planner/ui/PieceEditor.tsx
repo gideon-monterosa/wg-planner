@@ -48,6 +48,42 @@ export function PieceEditor({ ctx, placements, piece: p, result: r, models, onAp
         <Field type="text" label="Name" value={p.name} maxLength={60} onCommit={(v) => onApply({ ...p, name: v.trim().slice(0, 60) || "Item" })} />
       </div>
 
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <Btn onClick={onTurn}>Turn 90°</Btn>
+        <Btn onClick={onDuplicate}>Duplicate</Btn>
+        <Btn variant="danger" onClick={onDelete}>
+          Delete
+        </Btn>
+        <Btn variant="primary" onClick={onSaveToLibrary} disabled={savingToLibrary}>
+          {inLib ? "Update in My furniture" : "Save to My furniture"}
+        </Btn>
+      </div>
+
+      {p.style === "teddy" && (
+        <div className="mt-3">
+          <b className="text-sm">Teddy setup</b>
+          <div className="mt-1 flex flex-wrap gap-1.5">
+            {(
+              [
+                ["sofa", "Sofa"],
+                ["bed", "Double bed"],
+                ["pit", "Conversation pit"],
+              ] as [TeddyCfg, string][]
+            ).map(([k, l]) => (
+              <Btn key={k} variant={teddyCfg(p.params) === k ? "on" : "default"} aria-pressed={teddyCfg(p.params) === k} onClick={() => teddyCfg(p.params) !== k && onApply(setTeddyCfg(p, k), true)}>
+                {l}
+              </Btn>
+            ))}
+          </div>
+          <p className="mt-1 text-[13px] text-[var(--muted)]">Bed and conversation pit pull the top mattress forward, so the footprint grows to 200×200 cm (the back edge stays put).</p>
+        </div>
+      )}
+      <div className="mt-2" aria-live="polite">
+        {lines.map((l, i) => (
+          <StatusDot key={i} level={l.level} text={l.text} />
+        ))}
+      </div>
+
       {p.kind === "pipe" && (
         <div className="mt-2">
           <p className="text-[13.5px] font-semibold">Modules, left → right (facing it):</p>
@@ -164,42 +200,6 @@ export function PieceEditor({ ctx, placements, piece: p, result: r, models, onAp
         </>
       )}
 
-      <div className="mt-2" aria-live="polite">
-        {lines.map((l, i) => (
-          <StatusDot key={i} level={l.level} text={l.text} />
-        ))}
-      </div>
-
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        <Btn onClick={onTurn}>Turn 90°</Btn>
-        <Btn onClick={onDuplicate}>Duplicate</Btn>
-        <Btn variant="danger" onClick={onDelete}>
-          Delete
-        </Btn>
-        <Btn variant="primary" onClick={onSaveToLibrary} disabled={savingToLibrary}>
-          {inLib ? "Update in My furniture" : "Save to My furniture"}
-        </Btn>
-      </div>
-
-      {p.style === "teddy" && (
-        <div className="mt-3">
-          <b className="text-sm">Teddy setup</b>
-          <div className="mt-1 flex flex-wrap gap-1.5">
-            {(
-              [
-                ["sofa", "Sofa"],
-                ["bed", "Double bed"],
-                ["pit", "Conversation pit"],
-              ] as [TeddyCfg, string][]
-            ).map(([k, l]) => (
-              <Btn key={k} variant={teddyCfg(p.params) === k ? "on" : "default"} aria-pressed={teddyCfg(p.params) === k} onClick={() => teddyCfg(p.params) !== k && onApply(setTeddyCfg(p, k), true)}>
-                {l}
-              </Btn>
-            ))}
-          </div>
-          <p className="mt-1 text-[13px] text-[var(--muted)]">Bed and conversation pit pull the top mattress forward, so the footprint grows to 200×200 cm (the back edge stays put).</p>
-        </div>
-      )}
       <p className="mt-2 text-[13px] text-[var(--muted)]">
         Position = centre of the piece. Arrow keys nudge 1 cm (Shift: 10 cm), R turns it. Lamps, plants and other things standing on it move along.
       </p>

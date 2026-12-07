@@ -106,7 +106,7 @@ export function LayoutsSection({ roomId, plan, roomKey, layouts, activeId, place
                 {active && <em className="absolute top-2.5 right-2.5 rounded bg-[#ffe600] px-1.5 text-[11px] font-bold text-[#151515] not-italic">active</em>}
                 <RenameField layout={l} onRename={(n) => run(() => update.mutateAsync({ id: l.id, name: n }))} />
                 <small className="px-1 text-[11.5px] text-[var(--muted)]">
-                  {pieces((active ? placements : l.placements).length)} ·{new Date(l.updatedAt.replace(" ", "T") + (l.updatedAt.endsWith("Z") ? "" : "Z")).toLocaleDateString()}
+                  {pieces((active ? placements : l.placements).length)} · {new Date(l.updatedAt.replace(" ", "T") + (l.updatedAt.endsWith("Z") ? "" : "Z")).toLocaleDateString()}
                 </small>
                 <div className="flex flex-wrap gap-1">
                   {!active && (
@@ -169,7 +169,7 @@ function RenameField({ layout, onRename }: { layout: Layout; onRename: (name: st
   }
   return (
     <input
-      aria-label="Layout name"
+      aria-label={`Name of layout ${layout.name}`}
       className="min-h-11 rounded-md border border-transparent bg-transparent px-1.5 text-sm font-semibold text-[var(--fg)] hover:border-[var(--line)] focus:border-[var(--field-border)] focus:bg-[var(--bg)]"
       value={v}
       maxLength={60}

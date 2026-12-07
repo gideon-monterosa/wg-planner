@@ -231,6 +231,8 @@ export interface RoomMeshOptions {
   closedDoors?: readonly string[];
   /** Headroom contour heights; default 1.8, 2.0, 2.2 m. */
   contours?: readonly number[];
+  /** Dark page background: neighbouring floors go dark and dimension lines light, so they don't glare or vanish. */
+  dark?: boolean;
 }
 
 export type RoomLabelLayer = "dim" | "contour" | "note" | "room";
@@ -267,6 +269,10 @@ const v3 = (x: number, y: number, z = 0.03) => new THREE.Vector3(x, z, y);
 
 export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): RoomMeshes {
   const M = materials();
+  if (opts.dark) {
+    M.out.color.set(0x3f3d38);
+    M.dim.color.set(0xd4d1c9);
+  }
   const room = new THREE.Group();
   const ceiling = new THREE.Group();
   const slope = new THREE.Group();
@@ -690,7 +696,8 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
       if (focusRoom && xs.length > 2) for (let i = 0; i < xs.length - 1; i++) dim(xs[i], Y0 - outX, xs[i + 1], Y0 - outX, (xs[i + 1] - xs[i]).toFixed(2), true);
       dim(X0, Y0 - outX - 0.35, X1, Y0 - outX - 0.35, (X1 - X0).toFixed(2));
       if (focusRoom && ys.length > 2) for (let i = 0; i < ys.length - 1; i++) dim(X1 + outX - 0.05, ys[i], X1 + outX - 0.05, ys[i + 1], (ys[i + 1] - ys[i]).toFixed(2), true);
-      dim(X1 + outX + 0.3, Y0, X1 + outX + 0.3, Y1, (Y1 - Y0).toFixed(2));
+      // Far enough out that its label clears the chain's labels (they are wider than tall).
+      dim(X1 + outX + 0.45, Y0, X1 + outX + 0.45, Y1, (Y1 - Y0).toFixed(2));
     }
   }
 
