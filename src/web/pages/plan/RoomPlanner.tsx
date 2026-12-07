@@ -19,6 +19,8 @@ import { autoPlace, duplicate, fromCatalog, fromModel, lookOf, newModelInput } f
 import { RoomTab } from "../../planner/ui/RoomTab.tsx";
 import { turn90 } from "../../planner/ui/units.ts";
 import { useLayoutEditor } from "../../planner/ui/useLayoutEditor.ts";
+import { CheckTab, ScoreChip } from "../../planner/ui/CheckTab.tsx";
+import { useDesignCheck } from "../../planner/ui/useDesignCheck.ts";
 
 export interface RoomPlannerProps {
   /** The app room (`rooms.id`) to plan. */
@@ -79,7 +81,7 @@ const MODES: [PlannerMode, string][] = [
   ["walk", "Walk"],
 ];
 
-type Tab = "furnish" | "room";
+type Tab = "furnish" | "check" | "room";
 
 interface PlannerProps {
   roomId: number;
@@ -115,6 +117,8 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
   }, [ctx, doc.placements]);
   const sel = selected ? doc.placements.find((p) => p.id === selected) : undefined;
   const area = useMemo(() => netFloorArea(plan, roomKey), [plan, roomKey]);
+  // Design check: quick while its tab is open, lazier otherwise (it only feeds the score chip then).
+  const design = useDesignCheck(ctx, doc.placements, tab === "check" ? 250 : 1200);
 
   // Latest values for event handlers that outlive a render.
   const latest = useRef({ doc, ctx, sel, commit, undo: ed.undo, mode });
@@ -303,6 +307,14 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
           <h1 className={`pointer-events-auto px-3 py-2 text-[13px] font-bold whitespace-nowrap min-[900px]:text-[15px] ${chip}`}>
             {name} <small className="font-normal text-[var(--muted)]">· {area.toFixed(1)} m²</small>
           </h1>
+          <ScoreChip
+            items={design}
+            className={`pointer-events-auto ${chip}`}
+            onOpen={() => {
+              setTab("check");
+              setSheetMin(false);
+            }}
+          />
           <div role="group" aria-label="View" className={`pointer-events-auto flex p-[3px] ${chip}`}>
             {MODES.map(([m, label]) => (
               <button
@@ -371,7 +383,7 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
           {(
             [
               ["furnish", "Furnish"],
-              // Task I adds ["check", "Check"] here.
+              ["check", "Check"],
               ["room", "Room"],
             ] as [Tab, string][]
           ).map(([t, label]) => (
@@ -440,6 +452,8 @@ function Planner({ roomId, name, plan, roomKey, roomSettings, editShape, classNa
                 />
               )}
             </FurnishTab>
+          ) : tab === "check" ? (
+            <CheckTab items={design} />
           ) : (
             <RoomTab
               plan={plan}
