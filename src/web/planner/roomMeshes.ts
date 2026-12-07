@@ -9,40 +9,29 @@
  */
 import * as THREE from "three";
 import type { Ceiling, Fixture, FloorPlan, Opening, PlanRoom, Rect, Wall } from "../../shared/plan.ts";
+import { ceilingAt, flatCeilingStart, yAtHeight } from "./geometry.ts";
 import { canvas2d, LINE, shared } from "./kinds/common.ts";
 
 export { disposeGroup } from "./kinds/common.ts";
 
 /* ----------------------------------------------------------------------------------------------------------------
- * Ceiling height. A private stand-in for geometry.ts `ceilingAt` (Task B); swap these for the real ones later.
+ * Ceiling height: geometry.ts (ceilingAt, flatCeilingStart, yAtHeight) plus the bare roof line for gable walls.
  * -------------------------------------------------------------------------------------------------------------- */
 
-/** Roof height at y (no flat cap). For a flat ceiling, the ceiling. */
-function localRoofAt(c: Ceiling, y: number): number {
+/** Roof height at y (no flat cap, not clamped at the eaves): gable walls go up to it. Flat ceiling: the ceiling. */
+function roofAt(c: Ceiling, y: number): number {
   if (c.type === "flat") return c.h;
   const k = Math.tan((c.pitchDeg * Math.PI) / 180);
   return Math.min(c.northKneewallH + k * (y - c.northEaveY), c.southKneewallH + k * (c.southEaveY - y));
 }
 
-/** Ceiling height at y: the roof capped by the flat ceiling. */
-function localCeilingAt(c: Ceiling, y: number): number {
-  return c.type === "flat" ? c.h : Math.min(c.flatH, localRoofAt(c, y));
-}
-
-/** The y where the north and south slopes reach height h (null for a flat ceiling). */
-function localYAtHeight(c: Ceiling, h: number): { north: number; south: number } | null {
-  if (c.type === "flat") return null;
-  const k = Math.tan((c.pitchDeg * Math.PI) / 180);
-  return { north: c.northEaveY + (h - c.northKneewallH) / k, south: c.southEaveY - (h - c.southKneewallH) / k };
-}
-
-/** The y values where the ceiling (or roof) profile bends. */
-function localBreaks(c: Ceiling): number[] {
+/** The y values where the ceiling profile bends: where the flat ceiling starts on each side, and the ridge. */
+function ceilingBreaks(c: Ceiling): number[] {
   if (c.type === "flat") return [];
   const k = Math.tan((c.pitchDeg * Math.PI) / 180);
-  const flat = localYAtHeight(c, c.flatH);
+  const flat = flatCeilingStart(c);
   const ridge = (c.southKneewallH - c.northKneewallH + k * (c.southEaveY + c.northEaveY)) / (2 * k);
-  return flat ? [flat.north, flat.south, ridge] : [ridge];
+  return flat ? [c.northEaveY, flat.north, flat.south, c.southEaveY, ridge] : [ridge];
 }
 
 /* ----------------------------------------------------------------------------------------------------------------
@@ -305,8 +294,8 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
   /** Ceiling (or roof) profile over a rect: the highest of the touching rooms' ceilings. */
   const profileFor = (rect: Rect, roof: boolean) => {
     const cs = [...new Set([plan.ceiling, ...roomsTouching(rect).map((r) => r.ceiling).filter((c): c is Ceiling => !!c)])];
-    const at = (y: number) => Math.max(...cs.map((c) => (roof ? localRoofAt(c, y) : localCeilingAt(c, y))));
-    const brk = cs.flatMap((c) => (roof ? localBreaks(c).slice(-1) : localBreaks(c)));
+    const at = (y: number) => Math.max(...cs.map((c) => (roof ? roofAt(c, y) : ceilingAt(c, 0, y))));
+    const brk = cs.flatMap((c) => (roof ? ceilingBreaks(c).slice(-1) : ceilingBreaks(c)));
     return { at, brk };
   };
 
@@ -644,11 +633,11 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
   const contourLabels = new Map<string, RoomLabel & { x: number }>();
   for (const R of shown) {
     const c = ceilOf(R);
-    const at = (y: number) => localCeilingAt(c, y);
-    const brk = localBreaks(c);
+    const at = (y: number) => ceilingAt(c, 0, y);
+    const brk = ceilingBreaks(c);
     for (const r of R.rects) ceilingQuads(r, at, brk, 0, M.ceil, ceiling);
     if (c.type === "flat") continue;
-    const flat = localYAtHeight(c, c.flatH);
+    const flat = flatCeilingStart(c);
     if (!flat) continue;
     for (const r of R.rects) {
       for (const [a, b] of [[r[1], Math.min(r[3], flat.north)], [Math.max(r[1], flat.south), r[3]]]) {
@@ -661,9 +650,9 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
     }
     for (const h of contourHs) {
       if (h >= c.flatH) continue;
-      const ys = localYAtHeight(c, h);
-      if (!ys) continue;
+      const ys = yAtHeight(c, h);
       for (const [side, y] of [["n", ys.north], ["s", ys.south]] as const) {
+        if (y == null) continue;
         const hit = R.rects.filter((r) => y > r[1] + 0.02 && y < r[3] - 0.02);
         if (!hit.length) continue;
         for (const r of hit) line([[r[0], y, 0.008], [r[2], y, 0.008]], M.contour, contours);

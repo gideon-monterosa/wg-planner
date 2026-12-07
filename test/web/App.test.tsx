@@ -5,6 +5,11 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import App from "../../src/web/App";
 
+// The real planner needs WebGL; the shell only cares that it gets the room and the settings.
+vi.mock("../../src/web/pages/plan/RoomPlanner.tsx", () => ({
+  default: ({ roomSettings }: { roomSettings?: React.ReactNode }) => <div data-testid="room-planner">{roomSettings}</div>,
+}));
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
