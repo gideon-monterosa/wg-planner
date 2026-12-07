@@ -18,9 +18,10 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { FloorPlan, Placement, Rect } from "../../../shared/plan.ts";
 import {
-  aabb, buildRoomContext, carry, ceilingIn, check, gaps, isFree, placementZ0, roomFocus, snapToWalls, type CheckResult,
+  aabb, buildRoomContext, carry, ceilingIn, check, gaps, inPlacement, isFloorPiece, isFree, placementZ0, roomFocus, snapToWalls, type CheckResult,
   type RoomContext,
 } from "../geometry.ts";
+import { roomOpenings } from "../designCheck.ts";
 import { buildPiece, disposeGroup, type RailEnd as MeshRailEnd } from "../kinds/index.ts";
 import { buildRoomMeshes, createPlannerLights, cutAwayWalls, type RoomLabel, type RoomMeshes } from "../roomMeshes.ts";
 
@@ -78,6 +79,9 @@ interface PieceEntry {
 
 const EYE = 1.62;
 const WALK_R = 0.2;
+/** Floor pieces at least this tall stop the walker (rugs, low boxes and the like can be stepped over). */
+const WALK_STEP_H = 0.3;
+const WALK_RING = [[0, 0], [WALK_R, 0], [-WALK_R, 0], [0, WALK_R], [0, -WALK_R], [0.7 * WALK_R, 0.7 * WALK_R], [-0.7 * WALK_R, 0.7 * WALK_R], [0.7 * WALK_R, -0.7 * WALK_R], [-0.7 * WALK_R, -0.7 * WALK_R]] as const;
 
 export class PlannerController {
   private readonly container: HTMLElement;
@@ -143,6 +147,7 @@ export class PlannerController {
 
   // walk state
   private walk = { x: 0, y: 0, yaw: 0, pitch: 0.02 };
+  private walkPlaced = false;
   private keys = new Set<string>();
   private joy = { x: 0, y: 0, id: null as number | null };
 
@@ -173,7 +178,7 @@ export class PlannerController {
     container.append(this.labelsEl);
 
     this.joyEl = document.createElement("div");
-    this.joyEl.style.cssText = "position:absolute;left:22px;bottom:22px;width:120px;height:120px;border-radius:50%;background:#0002;border:2px solid #fff8;display:none;touch-action:none";
+    this.joyEl.style.cssText = "position:absolute;left:22px;bottom:max(22px,env(safe-area-inset-bottom));z-index:2;width:120px;height:120px;border-radius:50%;background:#0002;border:2px solid #fff8;display:none;touch-action:none;user-select:none;-webkit-user-select:none";
     this.joyEl.setAttribute("aria-label", "Walk joystick");
     this.knobEl = document.createElement("div");
     this.knobEl.style.cssText = "position:absolute;left:38px;top:38px;width:44px;height:44px;border-radius:50%;background:#fffd;box-shadow:0 1px 4px #0004;pointer-events:none";
@@ -735,27 +740,51 @@ export class PlannerController {
   /* Walk                                                                                                         */
   /* ---------------------------------------------------------------------------------------------------------- */
 
+  /** The walker (a 20 cm disc) fits at (x, y): on free floor and clear of floor pieces taller than WALK_STEP_H. */
+  private walkable(x: number, y: number): boolean {
+    if (!WALK_RING.every(([a, b]) => isFree(this.ctx, x + a, y + b))) return false;
+    return !this.placements.some((p) => {
+      if (!isFloorPiece(p) || p.h < WALK_STEP_H) return false;
+      const b = aabb(p);
+      if (x < b[0] - WALK_R || x > b[2] + WALK_R || y < b[1] - WALK_R || y > b[3] + WALK_R) return false;
+      return WALK_RING.some(([a, c]) => inPlacement(p, x + a, y + c));
+    });
+  }
+
+  /** Start walking just inside a door (open ones first), looking into the room; keep the spot if it's still fine. */
   private enterWalk() {
-    const free = (x: number, y: number) => [[0, 0], [WALK_R, 0], [-WALK_R, 0], [0, WALK_R], [0, -WALK_R]].every(([a, b]) => isFree(this.ctx, x + a!, y + b!));
-    if (free(this.walk.x, this.walk.y) && this.ctx.rects.some((r) => this.walk.x > r[0] && this.walk.x < r[2] && this.walk.y > r[1] && this.walk.y < r[3])) return;
-    const [fx, fy] = roomFocus(this.ctx);
-    let best: [number, number] = [fx, fy];
-    // Nearest free spot to the room's focus, on a 10 cm grid.
+    if (this.walkPlaced && this.walkable(this.walk.x, this.walk.y)) return;
     const [x0, y0, x1, y1] = this.ctx.bounds;
+    const [cx, cy] = roomFocus(this.ctx);
+    const lookAt = (x: number, y: number, tx: number, ty: number) => Math.atan2(-(tx - x) || -0.01, -(ty - y) || -0.01);
+    const doors = roomOpenings(this.ctx).filter((o) => o.kind === "door");
+    for (const d of [...doors.filter((o) => !o.closed), ...doors.filter((o) => o.closed)]) {
+      for (const k of [0.5, 0.7, 0.9, 1.2, 1.5]) {
+        for (const s of [0, 0.2, -0.2, 0.4, -0.4]) {
+          // k into the room, s along the wall (the inward normal turned 90°).
+          const x = d.center[0] + d.inward[0] * k - d.inward[1] * s;
+          const y = d.center[1] + d.inward[1] * k + d.inward[0] * s;
+          if (!this.walkable(x, y)) continue;
+          this.walk = { x, y, yaw: lookAt(x, y, cx, cy), pitch: 0.02 };
+          this.walkPlaced = true;
+          return;
+        }
+      }
+    }
+    // No usable door: the walkable spot nearest to the room's focus, on a 10 cm grid.
+    let best: [number, number] = [cx, cy];
     let bd = Infinity;
     for (let y = y0 + 0.25; y < y1; y += 0.1) {
       for (let x = x0 + 0.25; x < x1; x += 0.1) {
-        const d = Math.hypot(x - fx, y - fy);
-        if (d < bd && free(x, y) && !this.placements.some((p) => p.kind !== "rug" && Math.abs(p.x - x) < p.w / 2 && Math.abs(p.y - y) < p.d / 2)) {
+        const d = Math.hypot(x - cx, y - cy);
+        if (d < bd && this.walkable(x, y)) {
           bd = d;
           best = [x, y];
         }
       }
     }
-    // Look towards the far end of the room.
-    const cx = (x0 + x1) / 2;
-    const cy = (y0 + y1) / 2;
-    this.walk = { x: best[0], y: best[1], yaw: Math.atan2(-(cx - best[0]) || -0.01, -(cy - best[1]) || -0.01), pitch: 0.02 };
+    this.walk = { x: best[0], y: best[1], yaw: lookAt(best[0], best[1], (x0 + x1) / 2, (y0 + y1) / 2), pitch: 0.02 };
+    this.walkPlaced = true;
   }
 
   private stepWalk(dt: number) {
@@ -769,7 +798,9 @@ export class PlannerController {
     const fy = -Math.cos(this.walk.yaw);
     const dx = (fx * f - fy * s) * sp;
     const dy = (fy * f + fx * s) * sp;
-    const ok = (x: number, y: number) => [[0, 0], [WALK_R, 0], [-WALK_R, 0], [0, WALK_R], [0, -WALK_R]].every(([a, b]) => isFree(this.ctx, x + a!, y + b!));
+    // Stuck (a piece was placed on the walker)? Let them walk out.
+    const stuck = (dx || dy) && !this.walkable(this.walk.x, this.walk.y);
+    const ok = (x: number, y: number) => (stuck ? isFree(this.ctx, x, y) : this.walkable(x, y));
     if (dx && ok(this.walk.x + dx, this.walk.y)) this.walk.x += dx;
     if (dy && ok(this.walk.x, this.walk.y + dy)) this.walk.y += dy;
     const eye = Math.min(EYE, ceilingIn(this.ctx, this.walk.x, this.walk.y) - 0.12);
