@@ -159,7 +159,7 @@
     }
   ],
   "fixtures": [
-    { "id": "stairhole", "kind": "stairhole", "name": "Stair hole", "rect": [5.9, 2.49, 9.65, 3.49], "z0": 0, "z1": 1.02, "solid": true, "roomKey": "halle", "params": { "steps": 14, "rise": 0.19, "direction": "down to the east" } },
+    { "id": "stairhole", "kind": "stairhole", "name": "Stair hole", "rect": [5.9, 2.49, 9.65, 3.49], "z0": 0, "z1": 1.02, "solid": true, "roomKey": "halle", "params": { "steps": 14, "rise": 0.19, "down": 1 } },
     { "id": "stair-railing-s", "kind": "railing", "name": "Stair railing", "rect": [5.9, 3.46, 9.65, 3.52], "z0": 0, "z1": 1.02, "solid": true, "roomKey": "halle" },
     { "id": "stair-railing-e", "kind": "railing", "name": "Stair railing (east end)", "rect": [9.62, 2.49, 9.68, 3.49], "z0": 0, "z1": 1.02, "solid": true, "roomKey": "halle" },
     { "id": "balcony-railing", "kind": "railing", "name": "Balcony railing", "rect": [0, 0, 0.05, 10.2], "z0": 0, "z1": 1.0, "solid": true, "roomKey": "balkon" },
@@ -170,12 +170,12 @@
     { "id": "skylight-kind2", "kind": "skylight", "name": "Skylight", "rect": [13.9, 6.7, 14.7, 7.75], "z0": 1.45, "z1": 2.27, "solid": false, "roomKey": "kind2" },
 
     { "id": "z1-post", "kind": "post", "name": "Post", "rect": [12.615, 2.49, 12.735, 2.61], "z0": 0, "z1": 2.47, "solid": true, "roomKey": "z1" },
-    { "id": "z1-rafter", "kind": "beam", "name": "Rafter (sloped part of the top beam)", "rect": [12.6, 0.87, 12.75, 2.25], "z0": 1.39, "z1": 2.63, "solid": false, "roomKey": "z1", "params": { "profile": "underCeiling", "depth": 0.16, "note": "Runs 0.16 m deep under the north slope from the kneewall to where the flat ceiling starts; not solid because its bounding box would wrongly block furniture under the slope." } },
+    { "id": "z1-rafter", "kind": "beam", "name": "Rafter (sloped part of the top beam)", "rect": [12.6, 0.87, 12.75, 2.25], "z0": 1.39, "z1": 2.63, "solid": false, "roomKey": "z1", "params": { "followCeiling": 0.16 } },
     { "id": "z1-beam-top", "kind": "beam", "name": "Top beam", "rect": [12.6, 2.25, 12.75, 3.49], "z0": 2.47, "z1": 2.63, "solid": true, "roomKey": "z1" },
     { "id": "z1-beam-shelf", "kind": "beam", "name": "Lower beam (shelf)", "rect": [12.6, 2.61, 12.75, 3.49], "z0": 2.16, "z1": 2.3, "solid": true, "surface": true, "roomKey": "z1" },
     { "id": "z1-counter", "kind": "counter", "name": "Wäscheabwurf counter", "rect": [11.65, 2.94, 12.76, 3.49], "z0": 0, "z1": 1.04, "solid": true, "surface": true, "roomKey": "z1", "params": { "note": "One-piece counter over the laundry chute, wood top at 1.04 m, open cubby facing north at its east end." } },
     { "id": "z1-radiator", "kind": "radiator", "name": "Radiator", "rect": [15.98, 2.65, 16.08, 3.85], "z0": 0.1, "z1": 0.6, "solid": true, "roomKey": "z1" },
-    { "id": "z1-corner-shelf", "kind": "shelf", "name": "Built-in corner shelf", "rect": [15.78, 4.73, 16.08, 5.15], "z0": 0, "z1": 2.25, "solid": true, "surface": true, "roomKey": "z1", "params": { "shelvesZ": [0.72, 1.08, 1.44, 1.8] } },
+    { "id": "z1-corner-shelf", "kind": "shelf", "name": "Built-in corner shelf", "rect": [15.78, 4.73, 16.08, 5.15], "z0": 0, "z1": 2.25, "solid": true, "surface": true, "roomKey": "z1", "params": { "shelvesZ": [0.72, 1.08, 1.44, 1.8], "back": "e" } },
     { "id": "z1-skylight", "kind": "skylight", "name": "Skylight", "rect": [11.76, 1.0, 12.56, 2.05], "z0": 1.65, "z1": 2.47, "solid": false, "roomKey": "z1" },
     { "id": "z1-light-alcove", "kind": "light", "name": "Ceiling light", "rect": [11.02, 2.63, 11.4, 3.01], "z0": 2.56, "z1": 2.63, "solid": false, "roomKey": "z1" },
     { "id": "z1-light-main", "kind": "light", "name": "Ceiling light", "rect": [14.22, 3.18, 14.6, 3.56], "z0": 2.56, "z1": 2.63, "solid": false, "roomKey": "z1" },
