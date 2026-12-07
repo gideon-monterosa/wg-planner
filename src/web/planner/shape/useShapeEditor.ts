@@ -80,7 +80,7 @@ export function useShapeEditor(floor: Floor, roomKey: string) {
   const submit = useCallback(async () => {
     const o = latest.current;
     if (!o) return;
-    const v = validateDraft(o.draft);
+    const v = validateDraft(o.draft, o.base);
     if (!v.ok) {
       setS((x) => (x ? { ...x, errors: v.errors, notice: null } : x));
       return;

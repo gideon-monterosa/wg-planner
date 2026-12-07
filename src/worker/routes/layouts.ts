@@ -54,6 +54,8 @@ const createBody = z.object({
   copyFrom: z.number().int().positive().optional(),
   placements: placements.optional(),
   closedDoors: closedDoors.unwrap().optional(),
+  /** Creating the room's first layout: 409 `layout_exists` with the active layout if there already is one. */
+  ifNoneActive: z.boolean().optional(),
 });
 const patchBody = z.object({ name: name.optional(), isActive: z.literal(true).optional() });
 
@@ -81,13 +83,16 @@ layouts.post("/rooms/:id/layouts", async (c) => {
   if (body.copyFrom !== undefined) {
     source = await getLayout(db, body.copyFrom);
     if (!source) fail(400, "invalid_layout", "The layout to copy doesn't exist");
+    if (source.roomId !== roomId) fail(400, "invalid_layout", "The layout to copy belongs to another room");
   }
   const me = c.var.me.id;
-  // The room's first layout (or the first after all were deleted) becomes active.
+  // The room's first layout (or the first after all were deleted) becomes active. With ifNoneActive the insert
+  // only happens if there is no active layout (checked in the same statement), else 409 with the active one.
   const row = await db
     .prepare(
       `INSERT INTO layouts (room_id, name, owner_person_id, is_active, placements_json, closed_doors_json, updated_by)
-       VALUES (?, ?, ?, NOT EXISTS (SELECT 1 FROM layouts WHERE room_id = ? AND is_active = 1), ?, ?, ?)
+       SELECT ?, ?, ?, NOT EXISTS (SELECT 1 FROM layouts WHERE room_id = ? AND is_active = 1), ?, ?, ?
+       WHERE ? = 0 OR NOT EXISTS (SELECT 1 FROM layouts WHERE room_id = ? AND is_active = 1)
        RETURNING id`,
     )
     .bind(
@@ -98,9 +103,18 @@ layouts.post("/rooms/:id/layouts", async (c) => {
       JSON.stringify(body.placements ?? source?.placements ?? []),
       JSON.stringify(body.closedDoors ?? source?.closedDoors ?? []),
       me,
+      body.ifNoneActive ? 1 : 0,
+      roomId,
     )
     .first<{ id: number }>();
-  return c.json(await requireLayout(db, row!.id), 201);
+  if (!row) {
+    const current = await db
+      .prepare(`${LAYOUT_SELECT} WHERE room_id = ? AND is_active = 1`)
+      .bind(roomId)
+      .first<LayoutRow>();
+    fail(409, "layout_exists", "The room already has an active layout", { current: current ? toLayout(current) : null });
+  }
+  return c.json(await requireLayout(db, row.id), 201);
 });
 
 layouts.patch("/layouts/:id", async (c) => {

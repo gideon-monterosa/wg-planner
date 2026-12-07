@@ -158,6 +158,64 @@ describe("floors API", () => {
     expect((await api(`/api/floors/${floor.id}/restore`, { method: "POST", body: { version: 42 } })).status).toBe(404);
   });
 
+  it("deleting a room unlinks it from every floor plan as a new version, labelled with its name", async () => {
+    const [kitchen, bath] = await seedRooms();
+    const floor = await createFloor(plan([kitchen.id, bath.id]));
+    expect((await api(`/api/rooms/${kitchen.id}`, { method: "DELETE" })).status).toBe(204);
+
+    const [after] = (await (await api("/api/floors")).json()) as Floor[];
+    expect(after.version).toBe(2);
+    expect(after.plan.rooms[0]).toMatchObject({ key: "r0", roomId: null, label: "Kitchen" });
+    expect(after.plan.rooms[1].roomId).toBe(bath.id);
+    const history = (await (await api(`/api/floors/${floor.id}/history`)).json()) as FloorHistoryEntry[];
+    expect(history.map((h) => h.version)).toEqual([2, 1]);
+
+    // The floor stays saveable, and restoring the version from before the delete unlinks the gone room again.
+    expect((await save(floor.id, after.plan, 2)).status).toBe(200);
+    const res = await api(`/api/floors/${floor.id}/restore`, { method: "POST", body: { version: 1 } });
+    expect(res.status).toBe(200);
+    const restored = (await res.json()) as Floor;
+    expect(restored.plan.rooms[0]).toMatchObject({ roomId: null, label: "Kitchen" });
+    expect(restored.plan.rooms[1].roomId).toBe(bath.id);
+  });
+
+  it("deleting a room that is on no floor leaves floors alone", async () => {
+    const [kitchen, bath] = await seedRooms();
+    await createFloor(plan([kitchen.id]));
+    expect((await api(`/api/rooms/${bath.id}`, { method: "DELETE" })).status).toBe(204);
+    const [after] = (await (await api("/api/floors")).json()) as Floor[];
+    expect(after.version).toBe(1);
+  });
+
+  it("rejects a room that is already on another floor", async () => {
+    const [kitchen, bath] = await seedRooms();
+    const first = await createFloor(plan([kitchen.id]));
+    const created = await api("/api/floors", { method: "POST", body: { name: "Ground floor", plan: plan([kitchen.id]) } });
+    expect(created.status).toBe(400);
+    expect(await created.json()).toMatchObject({ error: "room_on_other_floor", message: expect.stringContaining("1st floor") });
+
+    const second = await createFloor(plan([bath.id]), "Ground floor");
+    const res = await save(second.id, plan([bath.id, kitchen.id]), 1);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "room_on_other_floor", floorId: first.id });
+    // Saving the room's own floor is fine.
+    expect((await save(first.id, plan([kitchen.id]), 1)).status).toBe(200);
+  });
+
+  it("restoring an old version doesn't steal a room that moved to another floor", async () => {
+    const [kitchen, bath] = await seedRooms();
+    const floor = await createFloor(plan([kitchen.id, bath.id]));
+    await save(floor.id, plan([null, bath.id]), 1);
+    const other = await createFloor(plan([kitchen.id]), "Ground floor");
+
+    const res = await api(`/api/floors/${floor.id}/restore`, { method: "POST", body: { version: 1 } });
+    expect(res.status).toBe(200);
+    const restored = (await res.json()) as Floor;
+    expect(restored.plan.rooms[0]).toMatchObject({ roomId: null, label: "Kitchen" });
+    expect(restored.plan.rooms[1].roomId).toBe(bath.id);
+    expect((await roomsById()).get(kitchen.id)!.floorId).toBe(other.id);
+  });
+
   it("renames and reorders a floor", async () => {
     await seedRooms();
     const floor = await createFloor(plan());

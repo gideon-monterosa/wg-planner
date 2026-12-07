@@ -23,6 +23,10 @@ export class Autosaver<T> {
   private held = false;
   private inFlight: Promise<void> | null = null;
   private timer: unknown = null;
+  /** Bumped by reset(): a save started before it no longer touches this saver's state. */
+  private epoch = 0;
+  /** After close(): no more timers; a change made while the last save runs is saved right after it. */
+  private closed = false;
   private _status: SaveStatus = "idle";
   private readonly delay: number;
   private readonly setTimer: (fn: () => void, ms: number) => unknown;
@@ -76,6 +80,10 @@ export class Autosaver<T> {
   private schedule() {
     this.unschedule();
     if (this.held) return;
+    if (this.closed) {
+      void this.run();
+      return;
+    }
     this.timer = this.setTimer(() => {
       this.timer = null;
       void this.run();
@@ -90,12 +98,15 @@ export class Autosaver<T> {
       return this.run();
     }
     const value = this.value as T;
+    const epoch = this.epoch;
     this.dirty = false;
     this.set("saving");
     let done!: () => void;
-    this.inFlight = new Promise((r) => (done = r));
+    const inFlight = new Promise<void>((r) => (done = r));
+    this.inFlight = inFlight;
     try {
       const r = await this.opts.save(value);
+      if (epoch !== this.epoch) return;
       if (r === "conflict") {
         this.dirty = true;
         this.set("conflict");
@@ -104,10 +115,11 @@ export class Autosaver<T> {
         this.schedule();
       } else this.set("saved");
     } catch {
+      if (epoch !== this.epoch) return;
       this.dirty = true;
       this.set("error");
     } finally {
-      this.inFlight = null;
+      if (this.inFlight === inFlight) this.inFlight = null;
       done();
     }
   }
@@ -129,12 +141,33 @@ export class Autosaver<T> {
     }
   }
 
-  /** Forgets everything (the layout changed under us). */
-  reset(): void {
+  /**
+   * Forgets everything (the layout changed under us): the pending value, and the outcome of a save still in
+   * flight (its result or error no longer changes the status). Returns the value that was waiting to be saved, if
+   * any, and a promise for the end of the in-flight save, so the caller can still save it where it belongs.
+   */
+  reset(): { pending: T | undefined; settled: Promise<void> } {
     this.unschedule();
+    const pending = this.dirty ? this.value : undefined;
+    const settled = this.inFlight ?? Promise.resolve();
+    this.epoch++;
+    this.inFlight = null;
     this.dirty = false;
     this.value = undefined;
     this.set("idle");
+    return { pending, settled };
+  }
+
+  /** The editor goes away: saves what is pending now (even mid-drag) and stops scheduling. */
+  close(): Promise<void> {
+    this.closed = true;
+    this.held = false;
+    return this.flush();
+  }
+
+  /** Undoes close(). */
+  reopen(): void {
+    this.closed = false;
   }
 
   dispose(): void {

@@ -209,6 +209,19 @@ describe("draft", () => {
     if (!flipped.ok) expect(flipped.errors[0]).toMatch(/^Fixture Post, rect: A rectangle needs/);
   });
 
+  it("doesn't block saving for geometry problems the base plan already had", () => {
+    const broken: FloorPlan = { ...plan, walls: plan.walls.map((w) => (w.id === "w-mid" ? { ...w, openings: [{ ...w.openings[0]!, from: 2.5, to: 3.4 }] } : w)) };
+    expect(validateDraft(broken).ok).toBe(false);
+    // Editing a fixture on a floor with an old stranded opening: fine.
+    const edited = nudgeSelection(broken, "a", { t: "fixture", id: "post" }, 0.1, 0);
+    expect(validateDraft(edited, broken).ok).toBe(true);
+    // A new problem is still reported, and only that one.
+    const overlap = { ...edited, rooms: edited.rooms.map((x) => (x.key === "b" ? { ...x, rects: [[3.5, 0, 7, 3]] as FloorPlan["rooms"][0]["rects"] } : x)) };
+    const r = validateDraft(overlap, broken);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors).toEqual(["a overlaps b"]);
+  });
+
   it("re-applies my room's changes on top of someone else's save", () => {
     // Mine: the niche wider, the post moved, the window removed, a new skylight, a lower kneewall.
     let mine = applyDrag(plan, { t: "rectEdge", room: "a", i: 1, edge: "e" }, 0.5, 0, { x: [], y: [] });

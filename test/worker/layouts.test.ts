@@ -44,6 +44,28 @@ describe("layouts API", () => {
     expect(res.status).toBe(400);
   });
 
+  it("only copies a layout of the same room", async () => {
+    const other = (await env.DB.prepare("INSERT INTO rooms (name, sort) VALUES ('Other', 9) RETURNING id").first<{ id: number }>())!.id;
+    const foreign = await create({ name: "Theirs", placements: [wardrobe] }, other);
+    const res = await api(`/api/rooms/${roomId}/layouts`, { method: "POST", body: { name: "x", copyFrom: foreign.id } });
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: "invalid_layout" });
+    expect(await list()).toEqual([]);
+  });
+
+  it("ifNoneActive creates the first layout, or answers 409 layout_exists with the active one", async () => {
+    const first = await create({ name: "My layout", placements: [wardrobe], ifNoneActive: true });
+    expect(first.isActive).toBe(true);
+    const res = await api(`/api/rooms/${roomId}/layouts`, { method: "POST", body: { name: "My layout", ifNoneActive: true } });
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string; current: Layout };
+    expect(body.error).toBe("layout_exists");
+    expect(body.current).toEqual(first);
+    expect(await list()).toHaveLength(1);
+    // Without the flag a second (inactive) layout is still fine.
+    expect((await create({ name: "Idea" })).isActive).toBe(false);
+  });
+
   it("activating a layout deactivates the other one", async () => {
     const a = await create({ name: "A" });
     const b = await create({ name: "B" });

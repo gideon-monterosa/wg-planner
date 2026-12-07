@@ -99,6 +99,42 @@ describe("Autosaver", () => {
     expect(s.hasUnsaved).toBe(true);
   });
 
+  it("reset() neutralises a save in flight, also a failing one, and hands back the pending value", async () => {
+    let fail!: () => void;
+    const save = vi.fn((_v: number) => new Promise<"saved">((_r, reject) => (fail = () => reject(new Error("gone")))));
+    const { s } = saver(save as never);
+    s.change(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    s.change(2);
+    const { pending, settled } = s.reset();
+    expect(pending).toBe(2);
+    expect(s.status).toBe("idle");
+    fail();
+    await settled;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(s.status).toBe("idle");
+    expect(s.hasUnsaved).toBe(false);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it("close() saves at once, even mid-drag, and saves a change made during that save right after", async () => {
+    let release!: () => void;
+    const save = vi.fn((_v: number) => new Promise<"saved">((r) => (release = () => r("saved"))));
+    const { s } = saver(save);
+    s.change(1);
+    s.hold(true);
+    const closed = s.close();
+    expect(save).toHaveBeenCalledWith(1);
+    s.change(2);
+    release();
+    await closed;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save).toHaveBeenLastCalledWith(2);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.status).toBe("saved");
+  });
+
   it("flushes right away", async () => {
     const { s, save } = saver();
     s.change(7);
@@ -163,7 +199,7 @@ describe("LayoutSession", () => {
     s.sync([]);
     s.commit({ placements: [a], closedDoors: [] });
     await vi.advanceTimersByTimeAsync(1000);
-    expect(api.create).toHaveBeenCalledWith({ roomId: 5, name: "My layout", placements: [a], closedDoors: [] });
+    expect(api.create).toHaveBeenCalledWith({ roomId: 5, name: "My layout", placements: [a], closedDoors: [], ifNoneActive: true });
     expect(s.layoutId).toBe(99);
     s.commit({ placements: [a, b], closedDoors: [] });
     await vi.advanceTimersByTimeAsync(1000);
@@ -224,6 +260,86 @@ describe("LayoutSession", () => {
     expect(s.version).toBe(4);
     await vi.advanceTimersByTimeAsync(5000);
     expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a save that finishes after switching layouts (result and error)", async () => {
+    const { s, api } = session();
+    s.sync([layout({ placements: [a] })]);
+    let release!: (l: Layout) => void;
+    api.save.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    s.commit({ placements: [a, b], closedDoors: [] });
+    await vi.advanceTimersByTimeAsync(1000);
+    s.sync([layout({ isActive: false }), layout({ id: 11, placements: [b], version: 7 })]);
+    release(layout({ version: 2 }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.layoutId).toBe(11);
+    expect(s.version).toBe(7);
+    expect(s.getState().status).toBe("idle");
+
+    let reject!: (e: unknown) => void;
+    api.save.mockImplementationOnce(() => new Promise((_r, j) => (reject = j)));
+    s.commit({ placements: [], closedDoors: [] });
+    await vi.advanceTimersByTimeAsync(1000);
+    s.sync([layout({ id: 12, version: 3 })]);
+    reject(new Conflict(layout({ id: 11, version: 9 })));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(s.layoutId).toBe(12);
+    expect(s.version).toBe(3);
+    expect(s.getState()).toMatchObject({ status: "idle", conflict: null });
+  });
+
+  it("saves a pending change to the old layout when another one becomes active", async () => {
+    const { s, api } = session();
+    s.sync([layout({ placements: [a] })]);
+    s.commit({ placements: [a, b], closedDoors: [] });
+    s.sync([layout({ isActive: false }), layout({ id: 11, placements: [b] })]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.save).toHaveBeenCalledWith({ id: 10, placements: [a, b], closedDoors: [], version: 1 });
+    expect(s.getState().doc.placements).toEqual([b]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
+  it("adopts the active layout as a conflict when someone else created the room's first layout", async () => {
+    const { s, api } = session();
+    s.sync([]);
+    const theirs = layout({ id: 42, placements: [b], version: 3 });
+    api.create.mockRejectedValueOnce(new Conflict(theirs));
+    s.commit({ placements: [a], closedDoors: [] });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(s.layoutId).toBe(42);
+    expect(s.getState()).toMatchObject({ status: "conflict", conflict: theirs });
+    s.keepMine();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(api.save).toHaveBeenLastCalledWith({ id: 42, placements: [a], closedDoors: [], version: 3 });
+  });
+
+  it("keeps changes made while “My layout” is created when the refetch shows it", async () => {
+    const { s, api } = session();
+    s.sync([]);
+    let release!: (l: Layout) => void;
+    api.create.mockImplementationOnce(() => new Promise((r) => (release = r)));
+    s.commit({ placements: [a], closedDoors: [] });
+    await vi.advanceTimersByTimeAsync(1000);
+    s.commit({ placements: [a, b], closedDoors: [] });
+    s.sync([layout({ id: 99, placements: [a] })]);
+    expect(s.getState().doc.placements).toEqual([a, b]);
+    release(layout({ id: 99, placements: [a] }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(api.save).toHaveBeenCalledWith({ id: 99, placements: [a, b], closedDoors: [], version: 1 });
+  });
+
+  it("flush({ keepalive }) saves now with keepalive, close() saves what is pending", async () => {
+    const { s, api } = session();
+    s.sync([layout()]);
+    s.commit({ placements: [a], closedDoors: [] });
+    void s.flush({ keepalive: true });
+    expect(api.save).toHaveBeenCalledWith({ id: 10, placements: [a], closedDoors: [], version: 1, keepalive: true });
+    await vi.advanceTimersByTimeAsync(0);
+    s.commit({ placements: [a, b], closedDoors: [] });
+    s.hold(true);
+    await s.close();
+    expect(api.save).toHaveBeenLastCalledWith({ id: 10, placements: [a, b], closedDoors: [], version: 2 });
   });
 
   it("switching the active layout clears undo and loads it", () => {

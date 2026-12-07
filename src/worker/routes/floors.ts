@@ -2,100 +2,36 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { FloorPlanSchema, FloorSaveSchema, type Floor, type FloorHistoryEntry, type FloorPlan } from "../../shared/plan";
 import type { AppEnv } from "../env";
+import {
+  FLOOR_SELECT,
+  type FloorRow,
+  isUniqueViolation,
+  planRoomIds,
+  planWriteStatements,
+  reconcileRooms,
+  requireFloor,
+  requireRooms,
+  toFloor,
+} from "../floor-store";
 import { fail } from "../http";
 import { parseBody, pathId } from "../route-utils";
 
-/** How many plan versions are kept per floor. */
-export const HISTORY_LIMIT = 50;
-
 const name = z.string().trim().min(1).max(60);
 
-interface FloorRow {
-  id: number;
-  name: string;
-  sort: number;
-  plan_json: string;
-  version: number;
-  updated_at: string;
-  updated_by: number | null;
-}
-
-const FLOOR_SELECT = "SELECT id, name, sort, plan_json, version, updated_at, updated_by FROM floors";
-
-const toFloor = (r: FloorRow): Floor => ({
-  id: r.id,
-  name: r.name,
-  sort: r.sort,
-  plan: JSON.parse(r.plan_json) as FloorPlan,
-  version: r.version,
-  updatedAt: r.updated_at,
-  updatedBy: r.updated_by,
-});
-
-async function getFloor(db: D1Database, id: number): Promise<Floor | null> {
-  const row = await db.prepare(`${FLOOR_SELECT} WHERE id = ?`).bind(id).first<FloorRow>();
-  return row ? toFloor(row) : null;
-}
-
-async function requireFloor(db: D1Database, id: number): Promise<Floor> {
-  const floor = await getFloor(db, id);
-  if (!floor) fail(404, "not_found", "Floor not found");
-  return floor;
-}
-
-const planRoomIds = (plan: FloorPlan): number[] =>
-  plan.rooms.map((r) => r.roomId).filter((id): id is number => id != null);
-
-/** Every app room the plan shows must exist. */
-async function requireRooms(db: D1Database, ids: number[]): Promise<void> {
-  if (ids.length === 0) return;
-  const missing = await db
-    .prepare("SELECT value AS id FROM json_each(?) WHERE value NOT IN (SELECT id FROM rooms)")
-    .bind(JSON.stringify(ids))
-    .all<{ id: number }>();
-  if (missing.results.length > 0) {
-    fail(400, "invalid_room", `Unknown room id ${missing.results.map((r) => r.id).join(", ")}`);
-  }
-}
-
 /**
- * Writes `plan` as version `expected + 1` of the floor, in one batch: the history row first (its UNIQUE
- * (floor_id, version) makes a concurrent save of the same version fail and roll the batch back), the floor row,
- * `rooms.floor_id` kept in sync with the plan, and the history pruned to the newest HISTORY_LIMIT versions.
+ * Writes `plan` as version `expected + 1` of the floor in one batch (see planWriteStatements); a concurrent save of
+ * the same version answers 409.
  */
 async function savePlan(db: D1Database, floorId: number, plan: FloorPlan, expected: number, me: number): Promise<Floor> {
-  const ids = planRoomIds(plan);
-  await requireRooms(db, ids);
-  const json = JSON.stringify(plan);
-  const idsJson = JSON.stringify(ids);
-  const next = expected + 1;
+  await requireRooms(db, planRoomIds(plan), floorId);
   try {
-    await db.batch([
-      db
-        .prepare("INSERT INTO floor_plan_history (floor_id, version, plan_json, updated_by) VALUES (?, ?, ?, ?)")
-        .bind(floorId, next, json, me),
-      db
-        .prepare(
-          "UPDATE floors SET plan_json = ?, version = ?, updated_by = ?, updated_at = datetime('now') WHERE id = ? AND version = ?",
-        )
-        .bind(json, next, me, floorId, expected),
-      db
-        .prepare("UPDATE rooms SET floor_id = NULL WHERE floor_id = ? AND id NOT IN (SELECT value FROM json_each(?))")
-        .bind(floorId, idsJson),
-      db.prepare("UPDATE rooms SET floor_id = ? WHERE id IN (SELECT value FROM json_each(?))").bind(floorId, idsJson),
-      db
-        .prepare(
-          `DELETE FROM floor_plan_history WHERE floor_id = ? AND version NOT IN
-             (SELECT version FROM floor_plan_history WHERE floor_id = ? ORDER BY version DESC LIMIT ?)`,
-        )
-        .bind(floorId, floorId, HISTORY_LIMIT),
-    ]);
+    await db.batch(planWriteStatements(db, floorId, plan, expected, me));
   } catch (e) {
-    if (String(e).includes("UNIQUE")) await conflict(db, floorId);
+    if (isUniqueViolation(e)) await conflict(db, floorId);
     throw e;
   }
   const saved = await requireFloor(db, floorId);
-  if (saved.version !== next) await conflict(db, floorId);
+  if (saved.version !== expected + 1) await conflict(db, floorId);
   return saved;
 }
 
@@ -124,7 +60,7 @@ floors.post("/floors", async (c) => {
   const db = c.env.DB;
   const body = await parseBody(c, createBody);
   const ids = planRoomIds(body.plan);
-  await requireRooms(db, ids);
+  await requireRooms(db, ids, null);
   const me = c.var.me.id;
   // last_insert_rowid() is the new floor until the history insert; UPDATE doesn't change it.
   const res = await db.batch([
@@ -203,7 +139,9 @@ floors.post("/floors/:id/restore", async (c) => {
   // Re-validate: the stored plan was valid when written, but the schema may have grown defaults since.
   const parsed = FloorPlanSchema.safeParse(stored);
   if (!parsed.success) fail(400, "invalid_plan", z.prettifyError(parsed.error));
-  return c.json(await savePlan(db, id, parsed.data, current.version, c.var.me.id));
+  // Rooms deleted since, or now on another floor, come back as labelled shapes rather than failing or moving the room.
+  const plan = await reconcileRooms(db, parsed.data, id, current.plan);
+  return c.json(await savePlan(db, id, plan, current.version, c.var.me.id));
 });
 
 export default floors;

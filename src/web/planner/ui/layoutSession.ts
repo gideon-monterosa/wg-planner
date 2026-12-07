@@ -21,9 +21,11 @@ export interface SessionState {
 }
 
 export interface SessionApi {
-  save: (input: { id: number; placements: Placement[]; closedDoors: string[]; version: number }) => Promise<Layout>;
-  create: (input: { roomId: number; name: string; placements: Placement[]; closedDoors: string[] }) => Promise<Layout>;
-  /** The server's current layout if `err` is a 409 conflict. */
+  /** `keepalive`: the page is being hidden or left, the request must outlive it. */
+  save: (input: { id: number; placements: Placement[]; closedDoors: string[]; version: number; keepalive?: boolean }) => Promise<Layout>;
+  /** `ifNoneActive`: fail with a 409 carrying the active layout if the room already has one. */
+  create: (input: { roomId: number; name: string; placements: Placement[]; closedDoors: string[]; ifNoneActive?: boolean }) => Promise<Layout>;
+  /** The server's current layout if `err` is a 409 conflict (or the active layout for `ifNoneActive`). */
   conflictOf: (err: unknown) => Layout | undefined;
 }
 
@@ -40,6 +42,12 @@ export class LayoutSession {
   private readonly roomId: number;
   private api: SessionApi | null = null;
   private creating: Promise<Layout> | null = null;
+  /** Bumped whenever the session leaves a layout; saves started before no longer apply their result. */
+  private generation = 0;
+  /** The latest version each layout was saved at, by any save (also ones that finished after leaving it). */
+  private readonly known = new Map<number, number>();
+  /** Set while flushing for a page that is being hidden or left. */
+  private keepalive = false;
   /** The layout being edited (null: none yet) and the server version the doc is based on. */
   layoutId: number | null = null;
   version = 0;
@@ -65,31 +73,70 @@ export class LayoutSession {
     for (const fn of this.listeners) fn();
   }
 
+  /**
+   * Saves the doc to the layout being edited. Each save is tagged with the generation it started in: once sync()
+   * moved to another layout, its result (or error) no longer touches the layout id, version or conflict.
+   */
   private async save(value: LayoutDoc): Promise<"saved" | "conflict"> {
     const api = this.api;
     if (!api) throw new Error("No API");
+    const gen = this.generation;
+    const stale = () => gen !== this.generation;
     if (this.layoutId == null) {
-      // First change in a room without layouts: create "My layout" (the server makes the first one active).
-      this.creating ??= api.create({ roomId: this.roomId, name: "My layout", ...value });
+      // First change in a room without layouts: create "My layout". The server makes it active, or answers 409
+      // with the active layout if someone else created one meanwhile: that one is then edited, as a conflict.
+      const creating = (this.creating ??= api.create({ roomId: this.roomId, name: "My layout", ...value, ifNoneActive: true }));
       try {
-        const l = await this.creating;
+        const l = await creating;
+        if (stale()) return "saved";
         this.layoutId = l.id;
         this.version = l.version;
+        return "saved";
+      } catch (err) {
+        if (stale()) return "saved";
+        const current = api.conflictOf(err);
+        if (!current) throw err;
+        this.layoutId = current.id;
+        this.version = current.version;
+        this.set({ conflict: current });
+        return "conflict";
       } finally {
-        this.creating = null;
+        if (this.creating === creating) this.creating = null;
       }
-      return "saved";
     }
+    const id = this.layoutId;
     try {
-      const l = await api.save({ id: this.layoutId, ...value, version: this.version });
+      const l = await api.save({ id, ...value, version: this.version, ...(this.keepalive ? { keepalive: true } : {}) });
+      this.known.set(id, l.version);
+      if (stale()) return "saved";
       this.version = l.version;
       return "saved";
     } catch (err) {
+      if (stale()) return "saved";
       const current = api.conflictOf(err);
       if (!current) throw err;
       this.set({ conflict: current });
       return "conflict";
     }
+  }
+
+  /**
+   * Leaves the layout being edited (another one became active, or none is left): later results of its saves are
+   * ignored, and a change still waiting to be saved is saved to that layout after its in-flight save, best effort.
+   */
+  private leave(): void {
+    this.generation++;
+    const oldId = this.layoutId;
+    const oldVersion = this.version;
+    const inConflict = this.state.conflict != null;
+    const { pending, settled } = this.saver.reset();
+    if (inConflict) this.set({ conflict: null });
+    const api = this.api;
+    if (!pending || oldId == null || !api || inConflict) return;
+    void settled
+      .then(() => api.save({ id: oldId, ...pending, version: this.known.get(oldId) ?? oldVersion }))
+      .then((l) => this.known.set(oldId, l.version))
+      .catch(() => {});
   }
 
   /**
@@ -101,10 +148,10 @@ export class LayoutSession {
     const active = activeLayout(layouts);
     if (!active) {
       if (this.layoutId != null && !this.creating) {
+        this.leave();
         this.layoutId = null;
         this.version = 0;
         this.undoStack.clear();
-        this.saver.reset();
         this.set({ doc: EMPTY_DOC, canUndo: false });
       }
       return;
@@ -112,12 +159,16 @@ export class LayoutSession {
     const switched = active.id !== this.layoutId;
     const newer = active.version > this.version && !this.saver.hasUnsaved && this.state.status !== "conflict";
     if (!switched && !newer) return;
+    // While "My layout" is being created, the active layout showing up is that one (or someone else's, which the
+    // create then answers with a 409): keep the changes made meanwhile, the create's outcome settles it.
+    const creatingFirst = this.layoutId == null && this.creating != null;
+    if (switched && !creatingFirst) {
+      this.leave();
+      this.undoStack.clear();
+    }
     this.layoutId = active.id;
     this.version = active.version;
-    if (switched) {
-      this.undoStack.clear();
-      this.saver.reset();
-    }
+    if (creatingFirst && this.saver.hasUnsaved) return;
     this.set({ doc: { placements: active.placements, closedDoors: active.closedDoors }, canUndo: this.undoStack.canUndo });
   }
 
@@ -154,8 +205,30 @@ export class LayoutSession {
     this.saver.resume(true);
   }
 
-  flush(): Promise<void> {
-    return this.saver.flush();
+  /**
+   * Saves a pending change now. `keepalive` (page hidden or left): the save request starts synchronously and
+   * is sent with fetch keepalive so it survives the page.
+   */
+  flush(opts: { keepalive?: boolean } = {}): Promise<void> {
+    this.keepalive = opts.keepalive ?? false;
+    try {
+      return this.saver.flush();
+    } finally {
+      this.keepalive = false;
+    }
+  }
+
+  /**
+   * The editor unmounts: saves what is still pending (also mid-drag). The save may finish after unmount; React
+   * has unsubscribed by then, so it only updates this session and the query cache.
+   */
+  close(): Promise<void> {
+    return this.saver.close();
+  }
+
+  /** The editor (re)mounts, e.g. after StrictMode's trial unmount: autosave goes back to its delay. */
+  open(): void {
+    this.saver.reopen();
   }
 
   hold(held: boolean): void {

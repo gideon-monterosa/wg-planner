@@ -1,7 +1,7 @@
 /** React binding of a LayoutSession: the room's layouts from the API plus the working copy of the active one. */
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import type { Layout } from "../../../shared/plan.ts";
-import { conflictCurrent, useCreateLayout, useRoomLayouts, useSaveLayout } from "../api.ts";
+import { conflictCurrent, plannerApi, useCreateLayout, useRoomLayouts, useSaveLayout } from "../api.ts";
 import { activeLayout, LayoutSession, type LayoutDoc, type SessionState } from "./layoutSession.ts";
 
 export type { LayoutDoc } from "./layoutSession.ts";
@@ -28,10 +28,29 @@ export function useLayoutEditor(roomId: number): LayoutEditor {
   const create = useCreateLayout();
   const [session] = useState(() => new LayoutSession(roomId));
   useLayoutEffect(() => {
-    session.setApi({ save: save.mutateAsync, create: create.mutateAsync, conflictOf: (e) => conflictCurrent<Layout>(e) });
+    session.setApi({
+      // The keepalive path (page hidden or left) calls fetch right away; the mutation would start it a tick later.
+      save: (input) => (input.keepalive ? plannerApi.saveLayout(input) : save.mutateAsync(input)),
+      create: create.mutateAsync,
+      conflictOf: (e) => conflictCurrent<Layout>(e),
+    });
   });
   useEffect(() => session.sync(q.data), [session, q.data]);
-  useEffect(() => () => session.dispose(), [session]);
+  useEffect(() => {
+    // Leaving the page or switching tabs saves what is pending; so does leaving the planner (unmount).
+    session.open();
+    const hide = () => void session.flush({ keepalive: true });
+    const visibility = () => {
+      if (document.visibilityState === "hidden") hide();
+    };
+    window.addEventListener("pagehide", hide);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("pagehide", hide);
+      document.removeEventListener("visibilitychange", visibility);
+      void session.close();
+    };
+  }, [session]);
   const state = useSyncExternalStore(session.subscribe, session.getState);
   return {
     ...state,
