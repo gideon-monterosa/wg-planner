@@ -21,11 +21,16 @@ node scripts/plan-data.mjs floor:put data/plan/floor-1.json --env prod --dry-run
 
 - If the dry run says **"Nothing changed in the plan"**, the seed file is up to date: make your edit in
   **`data/plan/floor-1.json`** (it keeps the hand-written notes and layout).
-- If it lists changes, someone edited the plan in the app since the seed was written. Work on
-  `$S/floor.prod.json` instead, and after saving refresh the seed from prod (step 4).
+- If it lists changes, or stops with **"floor changed since you read it: vN → vM"**, someone edited the plan in
+  the app since the seed was written. Work on `$S/floor.prod.json` instead, and after saving refresh the seed from
+  prod (step 4).
 
-Before editing, copy the file you will edit (`cp <file> $S/before.json`) so you can diff it afterwards. Note the
-`version` that `floor:get` printed.
+Before editing, copy the file you will edit (`cp <file> $S/before.json`) so you can diff it afterwards.
+
+**Keep the `"version"` field.** `floor:get` writes the floor's version into the file, and `floor:put` only saves if
+the floor is still at that version, so an edit made in the app between your read and your save is never silently
+overwritten. A file without `version` still saves, with a warning; `--expect-version N` overrides the file's
+version, `--force` skips the check (only when the user agrees to overwrite their edit).
 
 ## 2. Edit the JSON
 
@@ -104,8 +109,15 @@ node scripts/plan-data.mjs floor:put <edited file> --env prod --dry-run
 
 The dry run validates the plan (schema, duplicate ids, unknown `roomKey`), reads prod and prints
 `version N → N+1`, what's added (+), changed (~) and removed (-), and which app rooms each plan room maps to
-(`will be created` for new names). Check that N is the version you fetched; if not, someone saved in the app
-meanwhile: start again from step 1.
+(`will be created` for new names). It also checks:
+
+- **The version.** "floor changed since you read it: vN → vM" means someone saved in the app meanwhile: run
+  `floor:get` again, re-apply your edit to the fresh file, and dry-run again. Don't reach for `--force`.
+- **Rooms on another floor.** A room can only be on one floor; a seed that names a room already on another floor
+  is refused (move it in the app, or use another room).
+- **Geometry.** Openings outside their wall or overlapping each other, and overlapping rooms. Problems the floor
+  already had are listed as "Already in the plan"; a **"New problem"** stops the save. Fix it, or pass `--force`
+  only if the user wants it saved that way.
 
 - `No person with e-mail …` only matters for rooms that will be created (they'd get no owner); with all rooms
   showing `(id …)` it's harmless.
@@ -125,10 +137,10 @@ y 2.49–2.61 → 2.59–2.71"), plus any rooms that would be created or removed
 1. **After the user's yes**: `node scripts/plan-data.mjs floor:put <edited file> --env prod`. Every save is a new
    version; the user can undo it in the app (Plan tab → history → restore).
 2. Make the seed mirror prod:
-   - if you edited `data/plan/floor-1.json`, it already does;
+   - if you edited `data/plan/floor-1.json`, set its `"version"` to the version just saved;
    - if you edited the fetched file, run
-     `node scripts/plan-data.mjs floor:get "1st floor" --env prod --out data/plan/floor-1.json` and remove the
-     `"version"` line (it's only informational).
+     `node scripts/plan-data.mjs floor:get "1st floor" --env prod --out data/plan/floor-1.json` (keep the
+     `"version"` it writes).
    Then run `floor:put data/plan/floor-1.json --env prod --dry-run` once more: it must say "Nothing changed".
 3. Commit the seed file with a message saying what changed. Tell the user to check it in the Plan tab.
 

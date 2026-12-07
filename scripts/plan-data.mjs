@@ -12,10 +12,11 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { z } from "zod";
 import { FloorPlanSchema, FurnitureModelInputSchema, FURNITURE_KINDS, PlacementSchema } from "../src/shared/plan.ts";
+import { newProblems, planProblems } from "../src/web/planner/shape/problems.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const ENVS = {
@@ -37,6 +38,8 @@ Commands
   rooms:list                          Rooms (id, name, owner, floor) and people
   floor:get <floorName|id> [--out f]  Write a floor as a seed plan (stdout without --out)
   floor:put <file>                    Save a seed plan: resolve rooms by name, create missing ones, new version
+      [--expect-version N] [--force]  Aborts if the floor isn't at the file's "version" (or N) any more, or if
+                                      the plan has new geometry problems; --force saves anyway
   furniture:upsert <file...>          Insert or update My-furniture models by key (each file: an object or an array)
   layout:put <room> <file>            Save a layout {name, placements, closedDoors} for a room (upsert by name)
   layout:import <room> <file>         Import a Zimmer 1 artifact layout code {zimmer1:1, items, mine, s}
@@ -299,7 +302,48 @@ function printDiff(d) {
   return any;
 }
 
-function floorPut(db, file) {
+/**
+ * The version floor:put expects the floor to be at: `--expect-version`, else the file's `version` (floor:get writes
+ * it). A mismatch is an error unless `force`; no expected version (a hand-written seed) only warns.
+ */
+export function versionCheck({ current, seedVersion, expectVersion, force }) {
+  const expected = expectVersion ?? (Number.isInteger(seedVersion) ? seedVersion : undefined);
+  if (!current) return {};
+  if (expected === undefined) {
+    return {
+      warning: `No "version" in the file (or --expect-version): saving over version ${current.version} without checking that nobody changed the floor since it was read.`,
+    };
+  }
+  if (expected !== current.version) {
+    if (force) return { warning: `The floor changed since you read it (v${expected} → v${current.version}); --force saves over it.` };
+    return { error: `floor changed since you read it: v${expected} → v${current.version}; run floor:get again and re-apply your edit (or pass --force)` };
+  }
+  return {};
+}
+
+/** Plan rooms whose app room is already on another floor (a room can only be on one floor). */
+export function roomsOnOtherFloors(plan, rooms, floors, floorId) {
+  return plan.rooms.flatMap((r) => {
+    const room = r.roomId == null ? null : rooms.find((x) => x.id === r.roomId);
+    if (!room || room.floor_id == null || room.floor_id === floorId) return [];
+    const floor = floors.find((f) => f.id === room.floor_id)?.name ?? `floor #${room.floor_id}`;
+    return [`room "${r.key}" → ${room.name} is already on ${floor}`];
+  });
+}
+
+/** Geometry problems (openings, overlapping rooms): the ones the current plan doesn't have yet, and the old ones. */
+export function geometryCheck(plan, currentPlan) {
+  const added = newProblems(plan, currentPlan);
+  const old = planProblems(plan).filter((p) => !added.includes(p));
+  return { added, old };
+}
+
+/** The INSERT for a room that floor:put creates; its owner (person_id) comes from the seed's ownerEmail. */
+export function roomInsert(c) {
+  return `INSERT INTO rooms (name, person_id, sort) VALUES (${lit(c.name)}, ${lit(c.owner?.id ?? null)}, (SELECT COALESCE(MAX(sort), 0) + 1 FROM rooms))`;
+}
+
+function floorPut(db, file, opts = {}) {
   const seed = readJson(file);
   const name = typeof seed.name === "string" ? seed.name.trim() : "";
   if (!name) die(`${file}: the seed plan needs a "name", e.g. "1st floor"`);
@@ -309,6 +353,9 @@ function floorPut(db, file) {
   const rooms = db.rooms();
   const floors = db.floors();
   const current = floors.find((f) => norm(f.name) === norm(name));
+  const check = versionCheck({ current, seedVersion: seed.version, expectVersion: opts.expectVersion, force: opts.force });
+  if (check.error) die(`${file}: ${check.error}`);
+  if (check.warning) console.warn(`! ${check.warning}`);
 
   // Resolve every plan room to an app room. Missing rooms get placeholder ids until they're created.
   const PLACEHOLDER = 900_000_000;
@@ -342,6 +389,15 @@ function floorPut(db, file) {
       die(`${file}: room "${r.key}" names room id ${r.roomId}, which doesn't exist in ${db.envName}`);
     }
   }
+  const elsewhere = roomsOnOtherFloors(plan, rooms, floors, current?.id ?? null);
+  if (elsewhere.length) die(`${file}: a room can only be on one floor:\n  ${elsewhere.join("\n  ")}`);
+  const geometry = geometryCheck(plan, current?.plan);
+  for (const p of geometry.old) console.warn(`! Already in the plan: ${p}`);
+  for (const p of geometry.added) console.warn(`! New problem: ${p}`);
+  if (geometry.added.length && !opts.force) {
+    if (db.dryRun) console.warn("! Saving would stop here: fix the problems above or pass --force.");
+    else die(`${file}: the plan has ${geometry.added.length} new geometry problem(s); fix them or pass --force.`);
+  }
 
   // Summary
   const roomLabel = (id) => rooms.find((x) => x.id === id)?.name ?? toCreate.find((c) => c.placeholder === id)?.name ?? `#${id}`;
@@ -363,10 +419,7 @@ function floorPut(db, file) {
   // Create missing rooms first, then swap placeholders for their ids.
   if (toCreate.length) {
     db.write(
-      toCreate.map(
-        (c) =>
-          `INSERT INTO rooms (name, person_id, sort) VALUES (${lit(c.name)}, ${lit(c.owner?.id ?? null)}, (SELECT COALESCE(MAX(sort), 0) + 1 FROM rooms))`,
-      ),
+      toCreate.map(roomInsert),
       `create ${toCreate.length} room(s)`,
     );
     if (!db.dryRun) {
@@ -635,6 +688,8 @@ function main() {
         mine: { type: "boolean", default: false },
         activate: { type: "boolean", default: false },
         offset: { type: "string" },
+        "expect-version": { type: "string" },
+        force: { type: "boolean", default: false },
         help: { type: "boolean", short: "h", default: false },
       },
     });
@@ -646,6 +701,7 @@ function main() {
     console.log(USAGE);
     return;
   }
+  if (o["expect-version"] !== undefined && !/^\d+$/.test(o["expect-version"])) die("--expect-version must be a version number");
   if (!o.env) die(`--env dev|int|prod is required.\n\n${USAGE}`);
   const db = new Db(o.env, o["dry-run"]);
   const need = (n) => {
@@ -659,7 +715,10 @@ function main() {
       return floorGet(db, args[0], o.out);
     case "floor:put":
       need(1);
-      return floorPut(db, args[0]);
+      return floorPut(db, args[0], {
+        force: o.force,
+        expectVersion: o["expect-version"] === undefined ? undefined : Number(o["expect-version"]),
+      });
     case "furniture:upsert":
       need(1);
       return furnitureUpsert(db, args);
@@ -674,8 +733,11 @@ function main() {
   }
 }
 
-try {
-  main();
-} catch (e) {
-  die(e instanceof Error ? e.message : String(e));
+// Run as a script (not when a test imports the helpers above).
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    main();
+  } catch (e) {
+    die(e instanceof Error ? e.message : String(e));
+  }
 }
