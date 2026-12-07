@@ -6,8 +6,8 @@ import Rooms from "../../src/web/pages/Rooms";
 afterEach(() => vi.unstubAllGlobals());
 
 const ROOMS = [
-  { id: 1, name: "Kitchen", personId: null, sort: 1 },
-  { id: 2, name: "Bathroom", personId: null, sort: 2 },
+  { id: 1, name: "Kitchen", personId: null, sort: 1, floorId: null },
+  { id: 2, name: "Bathroom", personId: null, sort: 2, floorId: null },
 ];
 const PEOPLE = [{ id: 7, name: "Lena", email: "lena@example.com", sort: 1 }];
 
@@ -30,7 +30,7 @@ function failingWrites() {
 
 it("adding a room sends personId null, as POST /api/rooms requires", async () => {
   const fetchMock = vi.fn(async (_path: string, init?: RequestInit) => {
-    if (init?.method === "POST") return new Response(JSON.stringify({ id: 9, name: "Balcony", personId: null, sort: 1 }), { status: 201 });
+    if (init?.method === "POST") return new Response(JSON.stringify({ id: 9, name: "Balcony", personId: null, sort: 1, floorId: null }), { status: 201 });
     return new Response("[]", { status: 200 });
   });
   vi.stubGlobal("fetch", fetchMock);

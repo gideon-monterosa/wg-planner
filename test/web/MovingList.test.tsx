@@ -11,7 +11,7 @@ const PEOPLE = [
   { id: 1, name: "Gideon", email: "g@x", sort: 1 },
   { id: 2, name: "Lena", email: "l@x", sort: 2 },
 ];
-const ROOMS = [{ id: 1, name: "Kitchen", personId: null, sort: 1 }];
+const ROOMS = [{ id: 1, name: "Kitchen", personId: null, sort: 1, floorId: null }];
 const base = {
   roomId: 1, visibleToAll: false, status: "needed", payer: { kind: "none" }, quantity: 1, ideaCount: 0,
   price: { kind: "none" }, plannedCents: 0, spentCents: 0, canEdit: true,
