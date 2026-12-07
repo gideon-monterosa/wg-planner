@@ -69,3 +69,6 @@ export function parseChfInput(s: string): number | null | "invalid" {
   if (!/^\d*$/.test(frac) || frac.length > 2 || (intPart === "" && frac === "")) return "invalid";
   return Number(intPart || "0") * 100 + Number(frac.padEnd(2, "0"));
 }
+
+/** Floor area: "12.3 m²". */
+export const formatArea = (m2: number) => `${m2.toFixed(1)} m²`;
