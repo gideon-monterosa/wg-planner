@@ -1,13 +1,49 @@
 import { useEffect, useRef, useState } from "react";
-import { Redirect, Route, Switch, useLocation, useRoute } from "wouter";
-import { ApiError, useMe } from "./api.ts";
+import { Link, Redirect, Route, Switch, useLocation, useRoute } from "wouter";
+import { ApiError, useMe, useRooms } from "./api.ts";
 import { BottomNav, TopBar } from "./components/AppNav.tsx";
 import ItemModal from "./components/ItemModal.tsx";
 import Ideas from "./pages/Ideas.tsx";
 import MovingList from "./pages/MovingList.tsx";
 import NotFound from "./pages/NotFound.tsx";
 import Overview from "./pages/Overview.tsx";
+import FloorOverview from "./pages/plan/FloorOverview.tsx";
+import FurnitureManager from "./pages/plan/FurnitureManager.tsx";
+import PlanRoomPage from "./pages/plan/PlanRoomPage.tsx";
 import Settings from "./pages/Settings.tsx";
+
+/** Top bar title in the room planner: back to the floor plan, and the room's name. */
+function PlanRoomTitle({ roomId }: { roomId: number }) {
+  const rooms = useRooms();
+  const name = rooms.data?.find((r) => r.id === roomId)?.name;
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      <Link
+        href="/plan"
+        aria-label="Back to the floor plan"
+        className="-ml-2 inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-xl hover:bg-[var(--line)]/60"
+      >
+        ←
+      </Link>
+      <span className="truncate font-semibold">{name ?? "Room"}</span>
+    </div>
+  );
+}
+
+/**
+ * The room planner fills the viewport below the top bar: no max-width, no page padding, and no bottom nav on
+ * phones (the planner has its own bottom sheet; the top bar's back arrow returns to /plan).
+ */
+function PlanRoomShell({ roomId }: { roomId: number }) {
+  return (
+    <div className="flex h-dvh flex-col">
+      <TopBar wide title={<PlanRoomTitle roomId={roomId} />} />
+      <main className="relative min-h-0 flex-1 overflow-hidden">
+        {Number.isInteger(roomId) && roomId > 0 ? <PlanRoomPage roomId={roomId} /> : <NotFound />}
+      </main>
+    </div>
+  );
+}
 
 function Shell() {
   const [location, navigate] = useLocation();
@@ -16,6 +52,7 @@ function Shell() {
   const [isIdeas] = useRoute("/ideas");
   const [isOverview] = useRoute("/overview");
   const [isSettings] = useRoute("/settings");
+  const [isPlanRoom, planRoomParams] = useRoute("/plan/room/:roomId");
   // The page an item dialog overlays: the one it was opened from (List or Ideas); a deep link gets the list.
   const [background, setBackground] = useState<"/" | "/ideas">(isIdeas ? "/ideas" : "/");
   const nextBackground = isIdeas ? "/ideas" : isItem ? background : "/";
@@ -43,6 +80,8 @@ function Shell() {
     else navigate(nextBackground, { replace: true });
   };
 
+  if (isPlanRoom) return <PlanRoomShell roomId={Number(planRoomParams?.roomId)} />;
+
   const known = isItem || isList || isIdeas || isOverview || isSettings;
   // List and Ideas stay mounted under an open item, so closing it keeps their filters and drafts.
   const showList = isList || (isItem && nextBackground === "/");
@@ -56,6 +95,8 @@ function Shell() {
         <Switch>
           <Route path="/overview" component={Overview} />
           <Route path="/settings" component={Settings} />
+          <Route path="/plan" component={FloorOverview} />
+          <Route path="/plan/furniture" component={FurnitureManager} />
           <Route path="/rooms"><Redirect to="/settings" replace /></Route>
           <Route path="/people"><Redirect to="/settings" replace /></Route>
           {!known && <Route component={NotFound} />}

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { Link, useRoute } from "wouter";
+import { Link, useLocation, useRoute } from "wouter";
 
-export type TabHref = "/" | "/ideas" | "/overview";
+export type TabHref = "/" | "/ideas" | "/plan" | "/overview";
 
 const ICON = {
   width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8,
@@ -30,6 +30,16 @@ const TABS: { href: TabHref; label: string; icon: ReactNode }[] = [
     ),
   },
   {
+    href: "/plan",
+    label: "Plan",
+    icon: (
+      <svg {...ICON}>
+        <rect x="3" y="4" width="18" height="16" rx="1" />
+        <path d="M12 4v6M12 14v6M3 12h5M12 12h9" />
+      </svg>
+    ),
+  },
+  {
     href: "/overview",
     label: "Overview",
     icon: (
@@ -49,10 +59,13 @@ function useActiveTab(itemTab: TabHref = "/"): TabHref | null {
   const [isItem] = useRoute("/items/:id");
   const [isIdeas] = useRoute("/ideas");
   const [isOverview] = useRoute("/overview");
+  const [location] = useLocation();
+  const isPlan = location === "/plan" || location.startsWith("/plan/");
   if (isItem) return itemTab;
   if (isList) return "/";
   if (isIdeas) return "/ideas";
   if (isOverview) return "/overview";
+  if (isPlan) return "/plan";
   return null;
 }
 
@@ -75,16 +88,20 @@ function GearLink() {
   );
 }
 
-/** App bar: title and gear on phones; from 768px a sticky bar that also holds the tabs. */
-export function TopBar({ inert, itemTab }: { inert?: boolean; itemTab?: TabHref }) {
+/**
+ * App bar: title and gear on phones; from 768px a sticky bar that also holds the tabs.
+ * `title` replaces the "WG Planner" home link (the room planner shows a back link and the room name there).
+ * `wide` drops the max-width so the bar lines up with a full-width page.
+ */
+export function TopBar({ inert, itemTab, title, wide }: { inert?: boolean; itemTab?: TabHref; title?: ReactNode; wide?: boolean }) {
   const active = useActiveTab(itemTab);
   return (
     <header
       inert={inert}
       className="md:sticky md:top-0 md:z-30 md:border-b md:border-[var(--line)] md:bg-[var(--bg)]"
     >
-      <div className="mx-auto flex h-14 max-w-xl items-center gap-6 px-4 md:max-w-5xl md:px-6">
-        <Link href="/" className="font-semibold">WG Planner</Link>
+      <div className={`mx-auto flex h-14 items-center gap-6 px-4 md:px-6 ${wide ? "" : "max-w-xl md:max-w-5xl"}`}>
+        {title ?? <Link href="/" className="font-semibold">WG Planner</Link>}
         <nav aria-label="Main" data-testid="top-nav" className="hidden h-full items-stretch gap-1 md:flex">
           {TABS.map((t) => {
             const current = active === t.href;

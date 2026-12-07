@@ -21,6 +21,14 @@
   /* Status pill fills: dark enough for white 12px text (WCAG AA, >= 4.5:1). */
   --pill-decided: #1f66b8;
   --pill-bought: #0f7a55;
+  /* Floor plan (Plan tab): floor finishes, walls, windows, fixtures. */
+  --plan-parquet: #ecdcbf;
+  --plan-tile: #dde5ea;
+  --plan-rough: #e2ddd3;
+  --plan-cement: #d3d1cc;
+  --plan-wall: #3d3a34;
+  --plan-window: #9fd0f2;
+  --plan-fixture: #6b6a66;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -42,6 +50,13 @@
     --field-border: #73726d; /* 3.26:1 on --surface, 3.64:1 on --bg */
     --pill-decided: #1f66b8;
     --pill-bought: #0f7a55;
+    --plan-parquet: #4b4030;
+    --plan-tile: #39434b;
+    --plan-rough: #403c35;
+    --plan-cement: #383734;
+    --plan-wall: #d4d1c9;
+    --plan-window: #4f9fd6;
+    --plan-fixture: #a09e98;
   }
 }
 
@@ -81,3 +96,12 @@ select option {
 .status-decided { background: var(--pill-decided); color: #fff; }
 .status-bought { background: var(--pill-bought); color: #fff; }
 .status-owned { border: 1px dashed var(--muted); color: var(--muted); background: transparent; }
+
+/* Rooms on the floor plan are links to their planner. */
+.plan-room { cursor: pointer; }
+.plan-room:hover rect { filter: brightness(0.94); }
+.plan-room:focus-visible { outline: none; }
+.plan-room:focus-visible rect { stroke: var(--accent); stroke-width: 0.06; }
+@media (prefers-color-scheme: dark) {
+  .plan-room:hover rect { filter: brightness(1.15); }
+}
