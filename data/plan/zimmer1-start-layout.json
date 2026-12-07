@@ -1,0 +1,21 @@
+{
+  "name": "Start: pipe wardrobe",
+  "ownerEmail": "gideon.monterosa@gmail.com",
+  "closedDoors": ["z1-door-e"],
+  "placements": [
+    {
+      "id": "pipe-wardrobe",
+      "modelKey": "pipe-wardrobe",
+      "kind": "pipe",
+      "name": "Pipe wardrobe",
+      "w": 2.7,
+      "d": 0.5,
+      "h": 2.0,
+      "color": "#3a3a3a",
+      "params": { "mods": ["hang", "double", "shelf"], "mw": 0.9 },
+      "x": 14.43,
+      "y": 4.9,
+      "rot": 3.141592653589793
+    }
+  ]
+}
