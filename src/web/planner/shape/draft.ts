@@ -4,32 +4,21 @@
  */
 import { z } from "zod";
 import { FloorPlanSchema, type FloorPlan } from "../../../shared/plan.ts";
-import { clipRect } from "../geometry/rect.ts";
-import { openingProblems } from "./geom.ts";
+import { newProblems } from "./problems.ts";
 
 /**
  * Validates a draft: the zod schema (ids, rectangles, ranges) plus geometry the schema doesn't check (openings
- * inside their walls and not overlapping, rooms not overlapping each other). Returns the parsed plan or the
- * problems in plain words.
+ * inside their walls and not overlapping, rooms not overlapping each other). Geometry problems the base plan (the
+ * one the edit started from) already had are not reported, so an old problem elsewhere on the floor doesn't block
+ * saving this room. Returns the parsed plan or the problems in plain words.
  */
-export function validateDraft(plan: FloorPlan): { ok: true; plan: FloorPlan } | { ok: false; errors: string[] } {
+export function validateDraft(plan: FloorPlan, base?: FloorPlan): { ok: true; plan: FloorPlan } | { ok: false; errors: string[] } {
   const parsed = FloorPlanSchema.safeParse(plan);
   const errors: string[] = [];
   if (!parsed.success) {
     for (const issue of parsed.error.issues) errors.push(describeIssue(plan, issue));
   }
-  for (const w of plan.walls) errors.push(...openingProblems(w));
-  for (let i = 0; i < plan.rooms.length; i++) {
-    for (let j = i + 1; j < plan.rooms.length; j++) {
-      const a = plan.rooms[i]!;
-      const b = plan.rooms[j]!;
-      const hit = a.rects.some((p) => b.rects.some((q) => {
-        const c = clipRect(p, q);
-        return c != null && (c[2] - c[0]) * (c[3] - c[1]) > 1e-4;
-      }));
-      if (hit) errors.push(`${a.label ?? a.key} overlaps ${b.label ?? b.key}`);
-    }
-  }
+  errors.push(...newProblems(plan, base));
   const unique = [...new Set(errors)];
   if (unique.length || !parsed.success) return { ok: false, errors: unique.length ? unique : [z.prettifyError(parsed.error!)] };
   return { ok: true, plan: parsed.data };
