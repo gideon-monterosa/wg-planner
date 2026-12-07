@@ -30,19 +30,28 @@ export interface LayoutCreateInput {
   copyFrom?: number;
   placements?: Placement[];
   closedDoors?: string[];
+  /** Fails with 409 `layout_exists` (carrying the active layout as `current`) if the room already has one. */
+  ifNoneActive?: boolean;
 }
 export interface LayoutSaveInput {
   placements: Placement[];
   closedDoors: string[];
   /** The version the edit was based on. */
   version: number;
+  /** Sends the request with fetch keepalive (the page is being hidden or left). */
+  keepalive?: boolean;
 }
 export type FurniturePatch = Partial<Omit<FurnitureModelInput, "style">> & { style?: FurnitureModelInput["style"] | null };
 
 // ---- conflicts ----
-/** The server's current document when `err` is a 409 conflict from a versioned save, otherwise undefined. */
+/**
+ * The server's current document when `err` is a 409 conflict from a versioned save (or the active layout when
+ * creating a room's first layout found one), otherwise undefined.
+ */
 export function conflictCurrent<T extends Floor | Layout>(err: unknown): T | undefined {
-  if (err instanceof ApiError && err.status === 409 && err.code === "conflict") return err.body.current as T | undefined;
+  if (err instanceof ApiError && err.status === 409 && (err.code === "conflict" || err.code === "layout_exists")) {
+    return err.body.current as T | undefined;
+  }
   return undefined;
 }
 
@@ -71,8 +80,8 @@ export const plannerApi = {
     request<Layout>("POST", `/api/rooms/${roomId}/layouts`, input),
   updateLayout: ({ id, ...patch }: { id: number; name?: string; isActive?: true }) =>
     request<Layout>("PATCH", `/api/layouts/${id}`, patch),
-  saveLayout: ({ id, ...input }: LayoutSaveInput & { id: number }) =>
-    request<Layout>("PUT", `/api/layouts/${id}/placements`, input),
+  saveLayout: ({ id, keepalive, ...input }: LayoutSaveInput & { id: number }) =>
+    request<Layout>("PUT", `/api/layouts/${id}/placements`, input, { keepalive }),
   deleteLayout: (id: number) => request<void>("DELETE", `/api/layouts/${id}`),
 };
 
@@ -172,6 +181,8 @@ export function useCreateLayout() {
   return useMutation({
     mutationFn: plannerApi.createLayout,
     onSuccess: (l) => qc.invalidateQueries({ queryKey: plannerKeys.roomLayouts(l.roomId) }),
+    // `layout_exists`: someone else's layout is active now; refetch so the room shows it.
+    onError: (_e, { roomId }) => qc.invalidateQueries({ queryKey: plannerKeys.roomLayouts(roomId) }),
   });
 }
 
