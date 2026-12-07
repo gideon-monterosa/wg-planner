@@ -1,7 +1,11 @@
 export type Status = "needed" | "decided" | "bought" | "owned";
 export type Payer = { kind: "none" } | { kind: "together" } | { kind: "person"; personId: number };
 export interface Person { id: number; name: string; email: string; sort: number }
-export interface Room { id: number; name: string; personId: number | null; sort: number }
+export interface Room {
+  id: number; name: string; personId: number | null; sort: number;
+  /** The floor whose plan shows this room (kept in sync by saving a floor plan); null = not on any plan. */
+  floorId: number | null;
+}
 export type PriceInfo =
   | { kind: "paid" | "favorite" | "own"; cents: number }
   | { kind: "range"; minCents: number; maxCents: number }

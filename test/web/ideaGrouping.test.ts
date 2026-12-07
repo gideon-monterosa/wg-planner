@@ -3,8 +3,8 @@ import type { IdeaWithItem, ItemSummary, Room } from "../../src/shared/types";
 import { editableItemsByRoom, groupIdeas, isSharedItem } from "../../src/web/ideaGrouping";
 
 const ROOMS: Room[] = [
-  { id: 2, name: "Living", personId: null, sort: 2 },
-  { id: 1, name: "Kitchen", personId: null, sort: 1 },
+  { id: 2, name: "Living", personId: null, sort: 2, floorId: null },
+  { id: 1, name: "Kitchen", personId: null, sort: 1, floorId: null },
 ];
 
 let nextId = 1;

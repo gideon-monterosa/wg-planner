@@ -8,7 +8,7 @@ import { parseBody } from "../route-utils";
 const name = z.string().trim().min(1).max(60);
 const personId = z.number().int().positive().nullable();
 
-const ROOM_SELECT = "SELECT id, name, person_id AS personId, sort FROM rooms";
+const ROOM_SELECT = "SELECT id, name, person_id AS personId, sort, floor_id AS floorId FROM rooms";
 
 const rooms = new Hono<AppEnv>();
 
@@ -40,7 +40,7 @@ rooms.post("/rooms", async (c) => {
   const room = await c.env.DB.prepare(
     `INSERT INTO rooms (name, person_id, sort)
      VALUES (?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM rooms))
-     RETURNING id, name, person_id AS personId, sort`,
+     RETURNING id, name, person_id AS personId, sort, floor_id AS floorId`,
   )
     .bind(body.name, body.personId)
     .first<Room>();

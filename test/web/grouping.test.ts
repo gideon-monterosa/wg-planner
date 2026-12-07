@@ -3,10 +3,10 @@ import { groupByRoom } from "../../src/web/grouping";
 import type { ItemSummary, Room } from "../../src/shared/types";
 
 const rooms: Room[] = [
-  { id: 1, name: "Kitchen", personId: null, sort: 2 },
-  { id: 2, name: "Living room", personId: null, sort: 1 },
-  { id: 3, name: "Gideon's room", personId: 7, sort: 3 },
-  { id: 4, name: "Lena's room", personId: 8, sort: 4 },
+  { id: 1, name: "Kitchen", personId: null, sort: 2, floorId: null },
+  { id: 2, name: "Living room", personId: null, sort: 1, floorId: null },
+  { id: 3, name: "Gideon's room", personId: 7, sort: 3, floorId: null },
+  { id: 4, name: "Lena's room", personId: 8, sort: 4, floorId: null },
 ];
 let n = 0;
 const item = (o: Partial<ItemSummary>): ItemSummary => ({
