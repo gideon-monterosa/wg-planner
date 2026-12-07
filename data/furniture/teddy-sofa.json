@@ -1,0 +1,16 @@
+{
+  "key": "teddy-sofa",
+  "ownerEmail": "gideon.monterosa@gmail.com",
+  "name": "OMHU Teddy sofa (moss, chrome)",
+  "kind": "sofa",
+  "style": "teddy",
+  "w": 2.0,
+  "d": 1.0,
+  "h": 0.7,
+  "color": "#5f6a3e",
+  "params": { "cfg": "sofa" },
+  "status": "considering",
+  "url": "https://ch.omhucph.com/de/products/teddy?variant=41248910311533",
+  "priceCents": 189500,
+  "notes": "Configurable as sofa, bed or pit. From the Zimmer 1 planner artifact."
+}
