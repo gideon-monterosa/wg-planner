@@ -1,0 +1,26 @@
+{
+  "zimmer1": 1,
+  "lib": [
+    { "lid": "pipe1", "n": "Pipe wardrobe", "type": "pipe", "mods": ["hang", "double", "shelf"], "mw": 0.9, "w": 2.7, "d": 0.5, "h": 2, "c": "#3a3a3a", "st": "own" },
+    { "lid": "l1", "n": "Old desk", "type": "desk", "w": 1.2, "d": 0.6, "h": 0.75, "c": "#b08a62", "st": "own" }
+  ],
+  "items": [
+    { "type": "pipe", "n": "Pipe wardrobe", "w": 2.7, "d": 0.5, "h": 2, "x": 4.52, "y": 4.03, "rot": 3.141592653589793, "c": "#3a3a3a", "mods": ["hang", "double", "shelf"], "mw": 0.9, "lid": "pipe1" },
+    { "type": "bed", "n": "Pappbett 2.0 140×200 + mattress", "w": 1.4, "d": 2, "h": 0.48, "x": 4.9, "y": 1.6, "rot": 0, "c": "#c9a273", "lid": "papp1", "sty": "papp" },
+    { "type": "tlamp", "n": "Artemide Nessino (orange)", "w": 0.32, "d": 0.32, "h": 0.223, "x": 2.3, "y": 2.34, "rot": 0, "c": "#f26b1d", "lid": "nessino1", "sty": "nessino" },
+    { "type": "wshelf", "n": "Wall shelf", "w": 0.8, "d": 0.25, "h": 0.04, "x": 1.2, "y": 2.49, "rot": 3.141592653589793, "c": "#a8733c", "z": 1.5 }
+  ],
+  "mine": [
+    {
+      "id": "m1",
+      "name": "Bed by the window",
+      "shut": { "w": false, "e": true },
+      "items": [
+        { "type": "bed", "n": "Bed 140", "w": 1.4, "d": 2, "h": 0.45, "x": 5.1, "y": 2.4, "rot": -1.5707963267948966, "c": "#9a7452" },
+        { "type": "sofa", "n": "OMHU Teddy sofa (moss, chrome)", "w": 2, "d": 1, "h": 0.7, "x": 1.4, "y": 1.6, "rot": 0, "c": "#5f6a3e", "lid": "teddy1", "sty": "teddy", "cfg": "sofa" }
+      ],
+      "ts": 1764500000000
+    }
+  ],
+  "s": { "hN": 1.55, "pitch": 38, "flat": 2.63, "postY": 1.62, "nD": 0.61, "nL": 1.45, "bsD": 0.3, "cX": 1.74, "curt": "closed", "curtC": "#cfc6b5", "shut": { "w": false, "e": true } }
+}

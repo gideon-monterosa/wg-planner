@@ -12,8 +12,8 @@ afterEach(() => {
 });
 
 const ROOMS: Room[] = [
-  { id: 1, name: "Kitchen", personId: null, sort: 1 },
-  { id: 2, name: "Gideon", personId: 1, sort: 2 },
+  { id: 1, name: "Kitchen", personId: null, sort: 1, floorId: null },
+  { id: 2, name: "Gideon", personId: 1, sort: 2, floorId: null },
 ];
 const summary = (over: Partial<ItemSummary>): ItemSummary => ({
   id: 0, name: "", roomId: null, forPersonId: null, visibleToAll: false, status: "needed", payer: { kind: "none" },

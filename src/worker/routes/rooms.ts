@@ -2,13 +2,14 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { Room } from "../../shared/types";
 import type { AppEnv } from "../env";
+import { isUniqueViolation, unlinkRoomStatements } from "../floor-store";
 import { fail } from "../http";
 import { parseBody } from "../route-utils";
 
 const name = z.string().trim().min(1).max(60);
 const personId = z.number().int().positive().nullable();
 
-const ROOM_SELECT = "SELECT id, name, person_id AS personId, sort FROM rooms";
+const ROOM_SELECT = "SELECT id, name, person_id AS personId, sort, floor_id AS floorId FROM rooms";
 
 const rooms = new Hono<AppEnv>();
 
@@ -40,7 +41,7 @@ rooms.post("/rooms", async (c) => {
   const room = await c.env.DB.prepare(
     `INSERT INTO rooms (name, person_id, sort)
      VALUES (?, ?, (SELECT COALESCE(MAX(sort), 0) + 1 FROM rooms))
-     RETURNING id, name, person_id AS personId, sort`,
+     RETURNING id, name, person_id AS personId, sort, floor_id AS floorId`,
   )
     .bind(body.name, body.personId)
     .first<Room>();
@@ -83,10 +84,23 @@ rooms.patch(
   },
 );
 
+/**
+ * Deletes the room. Every floor plan that shows it gets a new version in the same batch, where that shape is
+ * unlinked (roomId null) but keeps the room's name as its label, so the floor stays saveable. A floor saved
+ * concurrently makes the history insert hit its UNIQUE (floor_id, version) and the whole batch roll back.
+ */
 rooms.delete("/rooms/:id", async (c) => {
+  const db = c.env.DB;
   const id = parseId(c.req.param("id"));
-  const res = await c.env.DB.prepare("DELETE FROM rooms WHERE id = ?").bind(id).run();
-  if (!res.meta.changes) fail(404, "not_found", "Room not found");
+  const existing = await db.prepare(`${ROOM_SELECT} WHERE id = ?`).bind(id).first<Room>();
+  if (!existing) fail(404, "not_found", "Room not found");
+  const stmts = await unlinkRoomStatements(db, existing, c.var.me.id);
+  try {
+    await db.batch([...stmts, db.prepare("DELETE FROM rooms WHERE id = ?").bind(id)]);
+  } catch (e) {
+    if (isUniqueViolation(e)) fail(409, "conflict", "A floor plan changed in the meantime; try again");
+    throw e;
+  }
   return c.body(null, 204);
 });
 

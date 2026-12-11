@@ -28,6 +28,10 @@ run = 'id="$(node scripts/env.mjs integration d1Id)" && cf d1 migrations apply "
 description = "Apply D1 migrations to the remote production database"
 run = 'id="$(node scripts/env.mjs production d1Id)" && cf d1 migrations apply "$id" --mode production'
 
+[tasks."plan:data"]
+description = "Read and write floor plans, My furniture and layouts (docs/plan-data.md). Usage: mise run plan:data -- <command> … --env dev|int|prod [--dry-run]"
+run = "node scripts/plan-data.mjs"
+
 [tasks."deploy:int"]
 description = "Deploy to integration (CI does this on every push to main)"
 depends = ["test"]

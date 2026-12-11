@@ -1,0 +1,184 @@
+{
+  "name": "1st floor",
+  "schema": 1,
+  "ceiling": {
+    "type": "gable",
+    "pitchDeg": 38,
+    "northEaveY": 0.87,
+    "northKneewallH": 1.55,
+    "southEaveY": 8.33,
+    "southKneewallH": 1.0,
+    "flatH": 2.63
+  },
+  "rooms": [
+    {
+      "key": "z1",
+      "roomName": "Gideon’s Zimmer",
+      "ownerEmail": "gideon.monterosa@gmail.com",
+      "finish": "parquet",
+      "rects": [
+        [9.3, 0.87, 9.91, 2.32],
+        [9.91, 0.87, 12.73, 3.49],
+        [12.73, 0.87, 16.08, 5.15]
+      ],
+      "note": "Zimmer 1 (Kind 1 + former Estrich 2, joined by post and beam). Detailed geometry from the \"Zimmer 1 planner\" artifact (2026-11-30), local coordinates + (9.91, 0.87): niche 0.61 × 1.45 m (old Estrich wall moved about 49 cm west, pencil line on the plan), alcove 2.82 × 2.62 m, main part 3.35 × 4.28 m. Skylight, counter, radiator and corner shelf from photos of 29 Nov; post and beams placed from photos (±10–20 cm). Linked to the production room \"Gideon’s Zimmer\"."
+    },
+    {
+      "key": "gast",
+      "roomName": "Gast",
+      "finish": "parquet",
+      "rects": [[1.32, 0.27, 4.97, 3.74]],
+      "note": "Guest room, 3.65 × 3.47 m. From \"Bleumatthöhe 6 – Obergeschoss 3D\" (plan \"Grundriss 1. Stock\" 1:50, inner sizes, ±5 cm)."
+    },
+    {
+      "key": "est1",
+      "roomName": "Estrich",
+      "finish": "rough",
+      "rects": [[5.09, 0.27, 9.18, 2.37]],
+      "note": "Attic / storage. From the Obergeschoss artifact (4.70 × 2.10 m there), shortened on the east side to 4.09 m because the Zimmer 1 niche took about 0.61 m (east wall now at x 9.18–9.30)."
+    },
+    {
+      "key": "halle",
+      "roomName": "Halle",
+      "finish": "parquet",
+      "rects": [
+        [1.32, 3.86, 5.09, 5.06],
+        [5.09, 2.49, 5.9, 5.06],
+        [5.9, 3.49, 9.79, 5.06],
+        [9.79, 3.61, 11.51, 5.06],
+        [6.59, 5.06, 11.51, 5.71],
+        [11.51, 3.61, 12.61, 5.15]
+      ],
+      "note": "Hall, landing and corridor to the balcony. From the Obergeschoss artifact (±5 cm); its rectangle under Zimmer 1 is split so it stops at Zimmer 1's south wall (y 3.61) instead of running under it. The stair hole (x 5.90–9.65, y 2.49–3.49) is not part of the room."
+    },
+    {
+      "key": "eltern",
+      "roomName": "Eltern",
+      "finish": "parquet",
+      "rects": [[1.32, 5.18, 6.47, 8.98]],
+      "note": "Main bedroom, 5.15 × 3.80 m. From the Obergeschoss artifact (±5 cm)."
+    },
+    {
+      "key": "bad",
+      "roomName": "Bad",
+      "finish": "tile",
+      "rects": [[6.59, 5.83, 9.19, 8.98]],
+      "note": "Bath/WC, 2.60 × 3.15 m. From the Obergeschoss artifact; renovated since 1975, so the inside layout differs from the plan."
+    },
+    {
+      "key": "dusche",
+      "roomName": "Dusche",
+      "finish": "tile",
+      "rects": [[9.31, 5.83, 11.51, 8.98]],
+      "note": "Shower/WC, 2.20 × 3.15 m. From the Obergeschoss artifact; renovated since 1975, so the inside layout differs from the plan."
+    },
+    {
+      "key": "kind2",
+      "roomName": "Kind 2",
+      "finish": "parquet",
+      "rects": [[11.63, 5.27, 16.08, 8.33]],
+      "note": "Room 2, 4.45 × 3.06 m. From the Obergeschoss artifact (±5 cm); the south kneewall height (1.00 m) is estimated from listing photos."
+    },
+    {
+      "key": "balkon",
+      "roomName": "Balkon",
+      "finish": "cement",
+      "rects": [[0, 0, 1.2, 10.2]],
+      "note": "Balcony along the west gable, cement screed, 1.20 × 10.20 m. From the Obergeschoss artifact."
+    }
+  ],
+  "walls": [
+    { "id": "w-north", "kind": "eave", "rect": [1.2, 0, 9.79, 0.27] },
+    { "id": "w-z1-north", "kind": "eave", "rect": [9.3, 0.6, 16.08, 0.87] },
+    { "id": "w-south", "kind": "eave", "rect": [1.32, 8.98, 11.63, 9.13] },
+    { "id": "w-kind2-south", "kind": "eave", "rect": [11.51, 8.33, 16.2, 8.6] },
+    {
+      "id": "w-west-gable",
+      "kind": "gable",
+      "rect": [1.2, 0, 1.32, 10.2],
+      "openings": [
+        { "kind": "door", "id": "gast-balcony-door", "name": "Gast balcony door", "from": 2.21, "to": 3.66, "height": 2.11, "hinge": "start", "swing": -1 },
+        { "kind": "door", "id": "halle-balcony-door", "name": "Halle balcony door", "from": 4.21, "to": 4.96, "height": 2.11, "hinge": "start", "swing": -1 },
+        { "kind": "door", "id": "eltern-balcony-door", "name": "Eltern balcony door", "from": 5.84, "to": 7.99, "height": 2.11, "hinge": "start", "swing": -1 }
+      ]
+    },
+    {
+      "id": "w-east-gable",
+      "kind": "gable",
+      "rect": [16.08, 0, 16.2, 10.2],
+      "openings": [
+        { "kind": "window", "id": "z1-window", "name": "Zimmer 1 window", "from": 2.59, "to": 4.04, "sill": 0.8, "top": 2.11 },
+        { "kind": "window", "id": "kind2-window", "name": "Kind 2 window", "from": 6.16, "to": 7.61, "sill": 0.8, "top": 2.11 }
+      ]
+    },
+    { "id": "w-gast-east", "rect": [4.97, 0.27, 5.09, 3.86] },
+    {
+      "id": "w-gast-south",
+      "rect": [1.32, 3.74, 5.09, 3.86],
+      "openings": [{ "kind": "door", "id": "gast-door", "name": "Gast door", "from": 3.95, "to": 4.77, "height": 2.04, "hinge": "start", "swing": -1 }]
+    },
+    {
+      "id": "w-estrich-south",
+      "rect": [5.09, 2.37, 9.79, 2.49],
+      "openings": [{ "kind": "door", "id": "estrich-door", "name": "Estrich door", "from": 5.22, "to": 6.04, "height": 2.04, "hinge": "start", "swing": -1 }]
+    },
+    { "id": "w-estrich-east", "rect": [9.18, 0.27, 9.3, 2.44] },
+    { "id": "w-z1-niche-south", "rect": [9.18, 2.32, 9.79, 2.44] },
+    { "id": "w-z1-west", "rect": [9.79, 2.32, 9.91, 3.61] },
+    {
+      "id": "w-z1-alcove-south",
+      "rect": [9.79, 3.49, 12.61, 3.61],
+      "openings": [{ "kind": "door", "id": "z1-door-w", "name": "Zimmer 1 west door (to the hall)", "from": 10.04, "to": 10.86, "height": 2.04, "hinge": "start", "swing": -1 }]
+    },
+    {
+      "id": "w-z1-east-door",
+      "rect": [12.61, 3.49, 12.73, 5.27],
+      "openings": [{ "kind": "door", "id": "z1-door-e", "name": "Zimmer 1 east door (from the hall nook)", "from": 4.15, "to": 4.97, "height": 2.04, "hinge": "end", "swing": 1 }]
+    },
+    { "id": "w-z1-south", "rect": [12.73, 5.15, 16.08, 5.27] },
+    {
+      "id": "w-kind2-north",
+      "rect": [11.51, 5.15, 12.61, 5.27],
+      "openings": [{ "kind": "door", "id": "kind2-door", "name": "Kind 2 door", "from": 11.7, "to": 12.52, "height": 2.04, "hinge": "start", "swing": 1 }]
+    },
+    { "id": "w-kind2-west", "rect": [11.51, 5.15, 11.63, 9.13] },
+    {
+      "id": "w-bad-north",
+      "rect": [6.47, 5.71, 11.51, 5.83],
+      "openings": [
+        { "kind": "door", "id": "bad-door", "name": "Bad door", "from": 7.59, "to": 8.36, "height": 2.04, "hinge": "start", "swing": 1 },
+        { "kind": "door", "id": "dusche-door", "name": "Dusche door", "from": 10.41, "to": 11.18, "height": 2.04, "hinge": "end", "swing": 1 }
+      ]
+    },
+    { "id": "w-bad-dusche", "rect": [9.19, 5.83, 9.31, 8.98] },
+    { "id": "w-eltern-east", "rect": [6.47, 5.06, 6.59, 8.98] },
+    {
+      "id": "w-eltern-north",
+      "rect": [1.32, 5.06, 6.59, 5.18],
+      "openings": [{ "kind": "door", "id": "eltern-door", "name": "Eltern door", "from": 5.52, "to": 6.34, "height": 2.04, "hinge": "end", "swing": 1 }]
+    }
+  ],
+  "fixtures": [
+    { "id": "stairhole", "kind": "stairhole", "name": "Stair hole", "rect": [5.9, 2.49, 9.65, 3.49], "z0": 0, "z1": 1.02, "solid": true, "roomKey": "halle", "params": { "steps": 14, "rise": 0.19, "down": 1 } },
+    { "id": "stair-railing-s", "kind": "railing", "name": "Stair railing", "rect": [5.9, 3.46, 9.65, 3.52], "z0": 0, "z1": 1.02, "solid": true, "roomKey": "halle" },
+    { "id": "stair-railing-e", "kind": "railing", "name": "Stair railing (east end)", "rect": [9.62, 2.49, 9.68, 3.49], "z0": 0, "z1": 1.02, "solid": true, "roomKey": "halle" },
+    { "id": "balcony-railing", "kind": "railing", "name": "Balcony railing", "rect": [0, 0, 0.05, 10.2], "z0": 0, "z1": 1.0, "solid": true, "roomKey": "balkon" },
+    { "id": "chimney-eltern", "kind": "chimney", "name": "Chimney", "rect": [1.36, 5.22, 1.68, 5.54], "z0": 0, "z1": 2.63, "solid": true, "roomKey": "eltern" },
+    { "id": "chimney-kind2", "kind": "chimney", "name": "Chimney", "rect": [15.63, 5.31, 15.84, 5.52], "z0": 0, "z1": 2.63, "solid": true, "roomKey": "kind2" },
+    { "id": "skylight-bad", "kind": "skylight", "name": "Skylight", "rect": [7.45, 7.7, 8.35, 8.65], "z0": 0.75, "z1": 1.49, "solid": false, "roomKey": "bad" },
+    { "id": "skylight-dusche", "kind": "skylight", "name": "Skylight", "rect": [9.95, 7.7, 10.85, 8.65], "z0": 0.75, "z1": 1.49, "solid": false, "roomKey": "dusche" },
+    { "id": "skylight-kind2", "kind": "skylight", "name": "Skylight", "rect": [13.9, 6.7, 14.7, 7.75], "z0": 1.45, "z1": 2.27, "solid": false, "roomKey": "kind2" },
+
+    { "id": "z1-post", "kind": "post", "name": "Post", "rect": [12.615, 2.49, 12.735, 2.61], "z0": 0, "z1": 2.47, "solid": true, "roomKey": "z1" },
+    { "id": "z1-rafter", "kind": "beam", "name": "Rafter (sloped part of the top beam)", "rect": [12.6, 0.87, 12.75, 2.25], "z0": 1.39, "z1": 2.63, "solid": false, "roomKey": "z1", "params": { "followCeiling": 0.16 } },
+    { "id": "z1-beam-top", "kind": "beam", "name": "Top beam", "rect": [12.6, 2.25, 12.75, 3.49], "z0": 2.47, "z1": 2.63, "solid": true, "roomKey": "z1" },
+    { "id": "z1-beam-shelf", "kind": "beam", "name": "Lower beam (shelf)", "rect": [12.6, 2.61, 12.75, 3.49], "z0": 2.16, "z1": 2.3, "solid": true, "surface": true, "roomKey": "z1" },
+    { "id": "z1-counter", "kind": "counter", "name": "Wäscheabwurf counter", "rect": [11.65, 2.94, 12.76, 3.49], "z0": 0, "z1": 1.04, "solid": true, "surface": true, "roomKey": "z1", "params": { "note": "One-piece counter over the laundry chute, wood top at 1.04 m, open cubby facing north at its east end." } },
+    { "id": "z1-radiator", "kind": "radiator", "name": "Radiator", "rect": [15.98, 2.65, 16.08, 3.85], "z0": 0.1, "z1": 0.6, "solid": true, "roomKey": "z1" },
+    { "id": "z1-corner-shelf", "kind": "shelf", "name": "Built-in corner shelf", "rect": [15.78, 4.73, 16.08, 5.15], "z0": 0, "z1": 2.25, "solid": true, "surface": true, "roomKey": "z1", "params": { "shelvesZ": [0.72, 1.08, 1.44, 1.8], "back": "e" } },
+    { "id": "z1-skylight", "kind": "skylight", "name": "Skylight", "rect": [11.76, 1.0, 12.56, 2.05], "z0": 1.65, "z1": 2.47, "solid": false, "roomKey": "z1" },
+    { "id": "z1-light-alcove", "kind": "light", "name": "Ceiling light", "rect": [11.02, 2.63, 11.4, 3.01], "z0": 2.56, "z1": 2.63, "solid": false, "roomKey": "z1" },
+    { "id": "z1-light-main", "kind": "light", "name": "Ceiling light", "rect": [14.22, 3.18, 14.6, 3.56], "z0": 2.56, "z1": 2.63, "solid": false, "roomKey": "z1" },
+    { "id": "z1-curtain", "kind": "curtain", "name": "Curtain between the beams", "rect": [12.535, 2.25, 12.595, 3.49], "z0": 0, "z1": 2.47, "solid": true, "roomKey": "z1", "params": { "state": "closed", "color": "#cfc6b5", "position": "long" } }
+  ]
+}

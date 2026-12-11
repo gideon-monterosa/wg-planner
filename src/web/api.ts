@@ -5,29 +5,34 @@ export class ApiError extends Error {
   status: number;
   code: string;
   email?: string;
-  constructor(status: number, code: string, message?: string, email?: string) {
+  /** The whole JSON error body, including extras such as a 409 conflict's `current`. */
+  body: Record<string, unknown>;
+  constructor(status: number, code: string, message?: string, email?: string, body: Record<string, unknown> = {}) {
     super(message ?? code);
     this.status = status;
     this.code = code;
     this.email = email;
+    this.body = body;
   }
 }
 
-export async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** `keepalive`: the request outlives the page (a save while it's being hidden or left). */
+export async function request<T>(method: string, path: string, body?: unknown, opts: { keepalive?: boolean } = {}): Promise<T> {
   const res = await fetch(path, {
     method,
+    ...(opts.keepalive ? { keepalive: true } : {}),
     headers: body === undefined ? undefined : { "content-type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!res.ok) {
-    let data: { error?: unknown; message?: string; email?: string } = {};
+    let data: { error?: unknown; message?: string; email?: string; [k: string]: unknown } = {};
     try {
       data = await res.json();
     } catch {
       /* non-JSON error body */
     }
     const code = typeof data.error === "string" ? data.error : "http_error";
-    throw new ApiError(res.status, code, data.message, data.email);
+    throw new ApiError(res.status, code, data.message, data.email, data);
   }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;

@@ -5,6 +5,11 @@ import { Router } from "wouter";
 import { memoryLocation } from "wouter/memory-location";
 import App from "../../src/web/App";
 
+// The real planner needs WebGL; the shell only cares that it gets the room and the settings.
+vi.mock("../../src/web/pages/plan/RoomPlanner.tsx", () => ({
+  default: ({ roomSettings }: { roomSettings?: React.ReactNode }) => <div data-testid="room-planner">{roomSettings}</div>,
+}));
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -14,7 +19,7 @@ const PEOPLE = [
   { id: 1, name: "Gideon", email: "g@x", sort: 1 },
   { id: 2, name: "Lena", email: "l@x", sort: 2 },
 ];
-const ROOMS = [{ id: 1, name: "Kitchen", personId: null, sort: 1 }];
+const ROOMS = [{ id: 1, name: "Kitchen", personId: null, sort: 1, floorId: null }];
 const SUMMARY = {
   id: 1, name: "Chair", roomId: 1, forPersonId: null, visibleToAll: false, status: "needed",
   payer: { kind: "none" }, quantity: 1, ideaCount: 0, price: { kind: "own", cents: 1900 },
@@ -22,10 +27,11 @@ const SUMMARY = {
 };
 const DETAIL = { ...SUMMARY, canEdit: true, ownPriceCents: 1900, pricePaidCents: null, notes: "", ideas: [] };
 
-function renderApp(path: string, people = PEOPLE) {
+function renderApp(path: string, people = PEOPLE, extra: Record<string, unknown> = {}) {
   vi.stubGlobal("fetch", vi.fn(async (p: string) => {
     const body =
-      p === "/api/me" ? { id: 1, name: "Gideon", email: "g@x" }
+      p in extra ? extra[p]
+      : p === "/api/me" ? { id: 1, name: "Gideon", email: "g@x" }
       : p === "/api/people" ? people
       : p === "/api/rooms" ? ROOMS
       : p === "/api/items" ? [SUMMARY]
@@ -47,15 +53,15 @@ const topNav = () => screen.getByTestId("top-nav");
 const bottomNav = () => screen.getByTestId("bottom-nav");
 const tabLabels = (nav: HTMLElement) => Array.from(nav.querySelectorAll("a")).map((a) => a.textContent);
 
-it("renders both navs with three tabs, and a gear linking to settings", async () => {
+it("renders both navs with four tabs, and a gear linking to settings", async () => {
   renderApp("/");
   await screen.findByTestId("top-nav");
-  expect(tabLabels(topNav())).toEqual(["List", "Ideas", "Overview"]);
-  expect(tabLabels(bottomNav())).toEqual(["List", "Ideas", "Overview"]);
+  expect(tabLabels(topNav())).toEqual(["List", "Ideas", "Plan", "Overview"]);
+  expect(tabLabels(bottomNav())).toEqual(["List", "Ideas", "Plan", "Overview"]);
   expect(topNav()).toHaveClass("hidden", "md:flex");
   expect(bottomNav()).toHaveClass("md:hidden");
   for (const nav of [topNav(), bottomNav()]) {
-    expect(Array.from(nav.querySelectorAll("a")).map((a) => a.getAttribute("href"))).toEqual(["/", "/ideas", "/overview"]);
+    expect(Array.from(nav.querySelectorAll("a")).map((a) => a.getAttribute("href"))).toEqual(["/", "/ideas", "/plan", "/overview"]);
   }
   expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
 });
@@ -216,6 +222,33 @@ it("marks Overview active on /overview", async () => {
   renderApp("/overview");
   await screen.findByTestId("top-nav");
   expect(activeTabs()).toEqual(["Overview"]);
+});
+
+it("marks Plan active on /plan and /plan/furniture", async () => {
+  const loc = renderApp("/plan");
+  expect(await screen.findByRole("heading", { name: "Plan" })).toBeInTheDocument();
+  expect(activeTabs()).toEqual(["Plan"]);
+  act(() => loc.navigate("/plan/furniture"));
+  expect(await screen.findByRole("heading", { name: "My furniture" })).toBeInTheDocument();
+  expect(activeTabs()).toEqual(["Plan"]);
+});
+
+it("opens the room planner full height, without the bottom nav, with a way back to /plan", async () => {
+  renderApp("/plan/room/1", PEOPLE, { "/api/rooms": [{ ...ROOMS[0], floorId: 1 }] });
+  expect(await screen.findByTestId("room-planner")).toBeInTheDocument();
+  expect(screen.queryByTestId("bottom-nav")).toBeNull();
+  expect(screen.getByRole("link", { name: "Back to the floor plan" })).toHaveAttribute("href", "/plan");
+  expect(screen.getByText("Kitchen", { selector: "span" })).toBeInTheDocument();
+  const active = Array.from(topNav().querySelectorAll("a[aria-current]")).map((a) => a.textContent);
+  expect(active).toEqual(["Plan"]);
+  // The room settings are handed to the planner.
+  expect(await screen.findByLabelText("Name")).toHaveValue("Kitchen");
+});
+
+it("explains when a room isn't on a floor plan", async () => {
+  renderApp("/plan/room/1");
+  expect(await screen.findByText("Kitchen isn't on a floor plan.")).toBeInTheDocument();
+  expect(screen.queryByTestId("room-planner")).toBeNull();
 });
 
 it("shows not found for a non-numeric item id instead of loading forever", async () => {

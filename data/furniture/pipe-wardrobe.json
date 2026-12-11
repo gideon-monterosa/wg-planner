@@ -1,0 +1,13 @@
+{
+  "key": "pipe-wardrobe",
+  "ownerEmail": "gideon.monterosa@gmail.com",
+  "name": "Pipe wardrobe",
+  "kind": "pipe",
+  "w": 2.7,
+  "d": 0.5,
+  "h": 2.0,
+  "color": "#3a3a3a",
+  "params": { "mods": ["hang", "double", "shelf"], "mw": 0.9 },
+  "status": "own",
+  "notes": "Black pipe wardrobe, three 0.90 m modules (hanging + drawer, double hanging, shelves). From the Zimmer 1 planner artifact."
+}

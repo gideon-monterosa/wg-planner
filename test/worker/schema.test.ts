@@ -63,4 +63,27 @@ describe("schema", () => {
     const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM ideas").first<{ n: number }>();
     expect(row!.n).toBe(0);
   });
+
+  it("deleting a floor clears its rooms' floor and deletes its plan history", async () => {
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO floors (id, name, plan_json) VALUES (1, 'F', '{}')"),
+      env.DB.prepare("INSERT INTO floor_plan_history (floor_id, version, plan_json) VALUES (1, 1, '{}')"),
+      env.DB.prepare("UPDATE rooms SET floor_id = 1 WHERE id = 1"),
+    ]);
+    await env.DB.prepare("DELETE FROM floors WHERE id = 1").run();
+    const room = await env.DB.prepare("SELECT floor_id FROM rooms WHERE id = 1").first<{ floor_id: number | null }>();
+    expect(room!.floor_id).toBeNull();
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM floor_plan_history").first<{ n: number }>();
+    expect(n!.n).toBe(0);
+  });
+
+  it("furniture keys are unique and sizes positive", async () => {
+    const ins = (key: string, w = 1) =>
+      env.DB.prepare("INSERT INTO furniture_models (key, name, kind, w, d, h, color) VALUES (?, 'x', 'box', ?, 1, 1, '#000000')")
+        .bind(key, w)
+        .run();
+    await ins("a");
+    await expect(ins("a")).rejects.toThrow(/UNIQUE/);
+    await expect(ins("b", 0)).rejects.toThrow(/CHECK/);
+  });
 });

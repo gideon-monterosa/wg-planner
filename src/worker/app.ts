@@ -8,6 +8,9 @@ import rooms from "./routes/rooms";
 import items from "./routes/items";
 import overview from "./routes/overview";
 import ideas from "./routes/ideas";
+import floors from "./routes/floors";
+import furniture from "./routes/furniture";
+import layouts from "./routes/layouts";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
@@ -23,6 +26,9 @@ app.route("/", rooms);
 app.route("/", items);
 app.route("/", overview);
 app.route("/", ideas);
+app.route("/", floors);
+app.route("/", furniture);
+app.route("/", layouts);
 
 app.notFound((c) => c.json({ error: "not_found", message: "Not found" }, 404));
 
