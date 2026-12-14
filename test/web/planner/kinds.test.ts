@@ -103,4 +103,26 @@ describe("buildRoomMeshes", () => {
 
     for (const g of [floor.room, floor.ceiling, z1.room, z1.ceiling]) disposeGroup(g);
   });
+
+  it("draws the plan view flat and unlit, with the walls cut at the doors", () => {
+    const rm = buildRoomMeshes(SAMPLE_PLAN, { focus: "z1" });
+    const walls = new THREE.Box3();
+    let wallColour = 0;
+    rm.flat.traverse((o) => {
+      const m = o as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+      if (!m.isMesh) return;
+      expect(m.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+      const b = new THREE.Box3().setFromObject(m);
+      expect(b.max.y).toBeLessThan(0.02);
+      if (m.material.color.getHexString() === "3d3a34" && m.material.opacity === 1) {
+        wallColour++;
+        walls.union(b);
+      }
+    });
+    expect(wallColour).toBeGreaterThan(3);
+    expect(walls.min.x).toBeLessThan(rm.bounds[0]);
+    // Small screens get the two totals only, the depth along its line.
+    expect(rm.compactLabels.map((l) => [l.text, !!l.turned])).toEqual([["6.78", false], ["4.28", true]]);
+    for (const g of [rm.room, rm.flat, rm.ceiling]) disposeGroup(g);
+  });
 });

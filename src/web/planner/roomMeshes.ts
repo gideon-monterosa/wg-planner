@@ -6,6 +6,9 @@
  *
  * Plan (x, y) → world (x, z); height → world y. Labels are returned as anchor points + text; the caller draws them.
  * Works for the whole floor or for one room (`focus`), where neighbouring rooms are drawn as dim floor only.
+ *
+ * The plan view has its own drawing of the same things (`flat`): unlit fills in the floor overview's `--plan-*`
+ * colours, with the walls cut. The caller shows either `flat` or the lit `room` + `slope`.
  */
 import * as THREE from "three";
 import type { Ceiling, Fixture, FloorPlan, Opening, PlanRoom, Rect, Wall } from "../../shared/plan.ts";
@@ -110,7 +113,49 @@ function tileTexture(): THREE.Texture | null {
   return (tileTex = t);
 }
 
-function materials() {
+/** Colours of the flat plan drawing and the helper lines; the page's CSS tokens of the same names. */
+export interface PlanColors {
+  bg: string;
+  muted: string;
+  parquet: string;
+  tile: string;
+  rough: string;
+  cement: string;
+  wall: string;
+  window: string;
+  fixture: string;
+}
+
+/** The values in styles.css, for callers without a stylesheet. */
+export const PLAN_COLORS: Record<"light" | "dark", PlanColors> = {
+  light: { bg: "#fafaf8", muted: "#6b6a66", parquet: "#ecdcbf", tile: "#dde5ea", rough: "#e2ddd3", cement: "#d3d1cc", wall: "#3d3a34", window: "#9fd0f2", fixture: "#6b6a66" },
+  dark: { bg: "#1a1917", muted: "#a09e98", parquet: "#4b4030", tile: "#39434b", rough: "#403c35", cement: "#383734", wall: "#d4d1c9", window: "#4f9fd6", fixture: "#a09e98" },
+};
+
+/** Unlit materials of the flat plan drawing. */
+function flatMaterials(c: PlanColors) {
+  const fill = (color: THREE.ColorRepresentation, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity === 1 });
+  // Neighbouring rooms: mostly background. Mixed rather than see-through, so overlapping rectangles don't add up.
+  const faint = (color: string) => fill(new THREE.Color(c.bg).lerp(new THREE.Color(color), 0.35));
+  const finishes = <T>(f: (color: string) => T) => ({ parquet: f(c.parquet), tile: f(c.tile), rough: f(c.rough), cement: f(c.cement) });
+  return {
+    floor: finishes((v) => fill(v)),
+    faint: finishes(faint),
+    slope: fill(c.wall, 0.05),
+    wall: fill(c.wall),
+    window: fill(c.window),
+    fixture: fill(c.fixture, 0.22),
+    wallLine: new THREE.LineBasicMaterial({ color: c.wall }),
+    arc: new THREE.LineBasicMaterial({ color: c.wall, transparent: true, opacity: 0.7 }),
+    fixtureLine: new THREE.LineBasicMaterial({ color: c.fixture, transparent: true, opacity: 0.6 }),
+    fixtureDash: new THREE.LineDashedMaterial({ color: c.fixture, transparent: true, opacity: 0.6, dashSize: 0.07, gapSize: 0.05 }),
+  };
+}
+
+/** Heights of the flat drawing's layers (m). Furniture stands on 0.002 and its floor plates lie just above that. */
+const FLAT_Z = { floor: 0, slope: 0.001, fixture: 0.002, line: 0.003, wall: 0.012, window: 0.013, windowLine: 0.014 };
+
+function materials(c: PlanColors) {
   const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(p);
   const parquet = parquetTexture();
   const tile = tileTexture();
@@ -138,8 +183,8 @@ function materials() {
     slope: new THREE.MeshBasicMaterial({ color: 0x6b5a00, transparent: true, opacity: 0.1, depthWrite: false }),
     skyFloor: new THREE.MeshBasicMaterial({ color: 0x9fd3ef, transparent: true, opacity: 0.25, depthWrite: false }),
     arc: new THREE.LineDashedMaterial({ color: 0x444444, dashSize: 0.07, gapSize: 0.05 }),
-    contour: new THREE.LineDashedMaterial({ color: 0xb39500, dashSize: 0.12, gapSize: 0.07 }),
-    dim: new THREE.LineBasicMaterial({ color: 0x111111 }),
+    contour: new THREE.LineDashedMaterial({ color: c.muted, dashSize: 0.12, gapSize: 0.07 }),
+    dim: new THREE.LineBasicMaterial({ color: c.muted }),
     fins: new THREE.LineBasicMaterial({ color: 0x999990, transparent: true, opacity: 0.6 }),
   };
 }
@@ -192,6 +237,19 @@ function line(pts: number[][], mat: THREE.LineBasicMaterial | THREE.LineDashedMa
   return l;
 }
 
+/** A flat rectangle at height z. */
+function quad(r: Rect, z: number, mat: THREE.Material, grp: THREE.Group): THREE.Mesh {
+  const g = new THREE.PlaneGeometry(r[2] - r[0], r[3] - r[1]);
+  g.rotateX(-Math.PI / 2);
+  g.translate((r[0] + r[2]) / 2, z, (r[1] + r[3]) / 2);
+  const m = new THREE.Mesh(g, mat);
+  grp.add(m);
+  return m;
+}
+
+const outline = (r: Rect, z: number, mat: THREE.LineBasicMaterial | THREE.LineDashedMaterial, grp: THREE.Group) =>
+  line([[r[0], r[1], z], [r[2], r[1], z], [r[2], r[3], z], [r[0], r[3], z], [r[0], r[1], z]], mat, grp);
+
 /** Quads under a ceiling profile over a rect, split at the breaks, `off` below it. */
 function ceilingQuads(r: Rect, at: (y: number) => number, brk: number[], off: number, mat: THREE.Material, grp: THREE.Group) {
   const ys = samplesY(r[1], r[3], brk);
@@ -231,8 +289,10 @@ export interface RoomMeshOptions {
   closedDoors?: readonly string[];
   /** Headroom contour heights; default 1.8, 2.0, 2.2 m. */
   contours?: readonly number[];
-  /** Dark page background: neighbouring floors go dark and dimension lines light, so they don't glare or vanish. */
+  /** Dark page background: neighbouring floors go dark, so they don't glare. */
   dark?: boolean;
+  /** Colours of the flat drawing and the helper lines; default {@link PLAN_COLORS} for `dark`. */
+  colors?: PlanColors;
 }
 
 export type RoomLabelLayer = "dim" | "contour" | "note" | "room";
@@ -244,12 +304,16 @@ export interface RoomLabel {
   at: THREE.Vector3;
   /** Small labels a UI may hide when zoomed out. */
   minor?: boolean;
+  /** Runs along a vertical line: turned 90° when seen from above. */
+  turned?: boolean;
   roomKey?: string;
 }
 
 export interface RoomMeshes {
   /** Floors, walls, openings, doors, fixtures. */
   room: THREE.Group;
+  /** The same seen from above as a flat drawing, instead of `room` and `slope` in plan view. */
+  flat: THREE.Group;
   /** The ceiling, skylight glass and ceiling lights (for walk mode or an optional 3D ceiling). */
   ceiling: THREE.Group;
   /** Shading of the floor under the slope. */
@@ -258,6 +322,9 @@ export interface RoomMeshes {
   contours: THREE.Group;
   /** Outside dimension lines. */
   dims: THREE.Group;
+  /** Only the total width and depth, close to the walls, with their labels: instead of `dims` on small screens. */
+  compactDims: THREE.Group;
+  compactLabels: RoomLabel[];
   /** The wall groups (inside `room`), with `userData.normal` in the room view; see {@link cutAwayWalls}. */
   walls: THREE.Group[];
   labels: RoomLabel[];
@@ -268,21 +335,24 @@ export interface RoomMeshes {
 const v3 = (x: number, y: number, z = 0.03) => new THREE.Vector3(x, z, y);
 
 export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): RoomMeshes {
-  const M = materials();
-  if (opts.dark) {
-    M.out.color.set(0x3f3d38);
-    M.dim.color.set(0xd4d1c9);
-  }
+  const colors = opts.colors ?? PLAN_COLORS[opts.dark ? "dark" : "light"];
+  const M = materials(colors);
+  const F = flatMaterials(colors);
+  if (opts.dark) M.out.color.set(0x3f3d38);
   const room = new THREE.Group();
+  const flat = new THREE.Group();
   const ceiling = new THREE.Group();
   const slope = new THREE.Group();
   const contours = new THREE.Group();
   const dims = new THREE.Group();
+  const compactDims = new THREE.Group();
   room.name = "room";
+  flat.name = "flat";
   ceiling.name = "ceiling";
   slope.name = "slope";
   contours.name = "contours";
   dims.name = "dims";
+  compactDims.name = "compactDims";
   const labels: RoomLabel[] = [];
   const walls: THREE.Group[] = [];
   const closed = new Set(opts.closedDoors ?? []);
@@ -312,6 +382,7 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
       const r = own ? r0 : near ? clip(r0, near) : r0;
       if (!r) continue;
       const mat = own ? M[R.finish] : M.out;
+      quad(r, own ? FLAT_Z.floor : -0.005, (own ? F.floor : F.faint)[R.finish], flat);
       const m = box(r[0], r[1], r[2], r[3], -0.04, own ? 0 : -0.005, mat, room, false);
       if (own) {
         // UV in metres, strips along x (as in the artifact).
@@ -355,10 +426,16 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
     const normal = focusRoom ? outwardNormal(focusRoom, rect, alongX) : null;
     g.userData = { wallId: w.id, center: wc, normal };
     walls.push(g);
+    const part = (a: number, b: number): Rect => (alongX ? [a, y0, b, y1] : [x0, a, x1, b]);
     const seg = (a: number, b: number, z0: number, tp: (y: number) => number) => {
       if (b - a < 1e-3) return;
-      const r = alongX ? [a, y0, b, y1] : [x0, a, x1, b];
+      const r = part(a, b);
       block(r[0], r[1], r[2], r[3], z0, tp, brk, mat, g);
+    };
+    /** A full-height piece of wall; the flat drawing only has these, so doors are gaps in it. */
+    const solid = (a: number, b: number) => {
+      seg(a, b, 0, top);
+      if (b - a >= 1e-3) quad(part(a, b), FLAT_Z.wall, F.wall, flat);
     };
     let cur = a0;
     const ops = w.openings
@@ -368,7 +445,11 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
     for (const o of ops) {
       const from = Math.max(o.from, a0);
       const to = Math.min(o.to, a1);
-      if (from > cur) seg(cur, from, 0, top);
+      if (from > cur) solid(cur, from);
+      if (o.kind === "window") {
+        quad(part(from, to), FLAT_Z.window, F.window, flat);
+        outline(part(from, to), FLAT_Z.windowLine, F.wallLine, flat);
+      }
       const sill = o.kind === "window" ? o.sill : 0;
       const lintel = o.kind === "window" ? o.top : o.height;
       const glass = (z0: number) => {
@@ -383,7 +464,7 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
       seg(from, to, lintel, (y) => Math.max(top(y), lintel + 0.005));
       cur = Math.max(cur, to);
     }
-    if (cur < a1) seg(cur, a1, 0, top);
+    if (cur < a1) solid(cur, a1);
     room.add(g);
   }
 
@@ -427,12 +508,16 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
     if (closed.has(o.id)) {
       const a = [h[0] - p[0] * 0.02, h[1] - p[1] * 0.02];
       const b = [h[0] + c[0] * (L + 0.02) - p[0] * (0.02 + t), h[1] + c[1] * (L + 0.02) - p[1] * (0.02 + t)];
-      box(Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]), 0.01, leafTop + 0.03, M.door, wallGroup);
+      const r: Rect = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
+      box(r[0], r[1], r[2], r[3], 0.01, leafTop + 0.03, M.door, wallGroup);
+      quad(r, FLAT_Z.wall, F.wall, flat);
       labels.push({ layer: "note", text: "closed", at: v3(h[0] + (c[0] * L) / 2 + p[0] * 0.15, h[1] + (c[1] * L) / 2 + p[1] * 0.15), minor: true });
       return;
     }
     const b = [h[0] + p[0] * L + c[0] * t, h[1] + p[1] * L + c[1] * t];
-    const leaf = box(Math.min(h[0], b[0]), Math.min(h[1], b[1]), Math.max(h[0], b[0]), Math.max(h[1], b[1]), 0.01, leafTop, M.door, room);
+    const r: Rect = [Math.min(h[0], b[0]), Math.min(h[1], b[1]), Math.max(h[0], b[0]), Math.max(h[1], b[1])];
+    const leaf = box(r[0], r[1], r[2], r[3], 0.01, leafTop, M.door, room);
+    quad(r, FLAT_Z.line, F.wall, flat);
     leaf.userData.doorId = o.id;
     const pts: number[][] = [];
     for (let i = 0; i <= 24; i++) {
@@ -441,12 +526,16 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
     }
     pts.push([h[0], h[1], 0.012]);
     line(pts, M.arc, room).userData.doorId = o.id;
+    line(pts.map(([x, y]) => [x, y, FLAT_Z.line]), F.arc, flat);
   }
 
   /* ---- fixtures ---- */
   for (const f of plan.fixtures) {
     if (area && !(f.roomKey ? f.roomKey === focusRoom?.key : inter(f.rect, area))) continue;
     buildFixture(f);
+    if (f.kind === "light") continue;
+    if (f.kind !== "skylight") quad(f.rect, FLAT_Z.fixture, F.fixture, flat);
+    outline(f.rect, FLAT_Z.line, f.kind === "skylight" || f.z0 > 0.5 ? F.fixtureDash : F.fixtureLine, flat);
   }
 
   function buildFixture(f: Fixture) {
@@ -643,15 +732,13 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
     const brk = ceilingBreaks(c);
     for (const r of R.rects) ceilingQuads(r, at, brk, 0, M.ceil, ceiling);
     if (c.type === "flat") continue;
-    const flat = flatCeilingStart(c);
-    if (!flat) continue;
+    const start = flatCeilingStart(c);
+    if (!start) continue;
     for (const r of R.rects) {
-      for (const [a, b] of [[r[1], Math.min(r[3], flat.north)], [Math.max(r[1], flat.south), r[3]]]) {
+      for (const [a, b] of [[r[1], Math.min(r[3], start.north)], [Math.max(r[1], start.south), r[3]]]) {
         if (b - a < 0.01) continue;
-        const q = new THREE.PlaneGeometry(r[2] - r[0], b - a);
-        q.rotateX(-Math.PI / 2);
-        q.translate((r[0] + r[2]) / 2, 0.004, (a + b) / 2);
-        slope.add(new THREE.Mesh(q, M.slope));
+        quad([r[0], a, r[2], b], 0.004, M.slope, slope);
+        quad([r[0], a, r[2], b], FLAT_Z.slope, F.slope, flat);
       }
     }
     for (const h of contourHs) {
@@ -679,12 +766,16 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
   for (const { x: _x, ...l } of contourLabels.values()) labels.push(l);
 
   /* ---- outside dimension lines ---- */
-  const dim = (x0: number, y0: number, x1: number, y1: number, txt: string, minor = false) => {
-    line([[x0, y0], [x1, y1]], M.dim, dims);
+  const dimLine = (x0: number, y0: number, x1: number, y1: number, grp: THREE.Group) => {
+    line([[x0, y0], [x1, y1]], M.dim, grp);
     const ex = y0 === y1 ? [0, 0.07] : [0.07, 0];
-    for (const q of [[x0, y0], [x1, y1]]) line([[q[0] - ex[0], q[1] - ex[1]], [q[0] + ex[0], q[1] + ex[1]]], M.dim, dims);
+    for (const q of [[x0, y0], [x1, y1]]) line([[q[0] - ex[0], q[1] - ex[1]], [q[0] + ex[0], q[1] + ex[1]]], M.dim, grp);
+  };
+  const dim = (x0: number, y0: number, x1: number, y1: number, txt: string, minor = false) => {
+    dimLine(x0, y0, x1, y1, dims);
     labels.push({ layer: "dim", text: txt, at: v3((x0 + x1) / 2, (y0 + y1) / 2), minor });
   };
+  const compactLabels: RoomLabel[] = [];
   {
     const rects = shown.flatMap((r) => r.rects);
     if (rects.length) {
@@ -698,6 +789,14 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
       if (focusRoom && ys.length > 2) for (let i = 0; i < ys.length - 1; i++) dim(X1 + outX - 0.05, ys[i], X1 + outX - 0.05, ys[i + 1], (ys[i + 1] - ys[i]).toFixed(2), true);
       // Far enough out that its label clears the chain's labels (they are wider than tall).
       dim(X1 + outX + 0.45, Y0, X1 + outX + 0.45, Y1, (Y1 - Y0).toFixed(2));
+      // Small screens: both totals just outside the walls (COMPACT_MARGINS in scene/viewLayout.ts leaves room for them).
+      const [cy, cx] = [Y0 - 0.5, X1 + 0.45];
+      dimLine(X0, cy, X1, cy, compactDims);
+      dimLine(cx, Y0, cx, Y1, compactDims);
+      compactLabels.push(
+        { layer: "dim", text: (X1 - X0).toFixed(2), at: v3((X0 + X1) / 2, cy) },
+        { layer: "dim", text: (Y1 - Y0).toFixed(2), at: v3(cx, (Y0 + Y1) / 2), turned: true },
+      );
     }
   }
 
@@ -707,7 +806,7 @@ export function buildRoomMeshes(plan: FloorPlan, opts: RoomMeshOptions = {}): Ro
     labels.push({ layer: "room", text: R.label ?? R.key, at: v3((big[0] + big[2]) / 2, (big[1] + big[3]) / 2, 0.05), roomKey: R.key });
   }
 
-  return { room, ceiling, slope, contours, dims, walls, labels, bounds };
+  return { room, flat, ceiling, slope, contours, dims, compactDims, compactLabels, walls, labels, bounds };
 }
 
 /**
