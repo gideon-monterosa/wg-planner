@@ -11,14 +11,17 @@ import type { PlannerController } from "../scene/controller.ts";
 import type { PlanView } from "../scene/shapeEditLayer.ts";
 import { applyDrag, dragCandidates, type Candidates, type DragTarget } from "./drag.ts";
 import { alongX, doorArc, hitFixture, hitOpening, hitRect, hitWall, roomFixtures, roomWalls, type Edge } from "./geom.ts";
+import { bodyTarget, HANDLE_HIT as HIT, handleOffset } from "./handles.ts";
 import type { ShapeSel } from "./useShapeEditor.ts";
 
 /** Headroom lines drawn while editing (the plan: 1.50 / 2.00 / 2.20 m). */
 const HEADROOM = [1.5, 2.0, 2.2];
-const HIT = 22; // px: 44 px handle targets
-const DOT = 7;
-const ACCENT = "#e8590c";
-const WALL = "#5b5b57";
+const DOT = 7; // px: what you see of a handle; its target is HANDLE_HIT (44 px across)
+const ACCENT = "var(--accent-fill)";
+const DOOR = "var(--shared)";
+const WINDOW = "var(--plan-window)";
+const WALL = "var(--plan-wall)";
+const FIXTURE = "var(--plan-fixture)";
 
 export interface ShapeOverlayProps {
   ctrl: PlannerController;
@@ -82,11 +85,12 @@ export function ShapeOverlay({ ctrl, plan, roomKey, sel, onSelect, onDrag, onDra
       const x = (e.clientX - b.left - L.view.tx) / L.view.sx;
       const y = (e.clientY - b.top - L.view.ty) / L.view.sy;
       const px = 1 / L.view.sx;
-      const o = hitOpening(L.walls, x, y, 12 * px);
+      const slack = e.pointerType === "mouse" ? 0 : 6; // a finger is less precise
+      const o = hitOpening(L.walls, x, y, (12 + slack) * px);
       if (o) return L.onSelect({ t: "opening", wallId: o.wall.id, id: o.opening.id });
-      const f = hitFixture(L.fixtures, x, y, 8 * px);
+      const f = hitFixture(L.fixtures, x, y, (8 + slack) * px);
       if (f) return L.onSelect({ t: "fixture", id: f.id });
-      const w = hitWall(L.walls, x, y, 8 * px);
+      const w = hitWall(L.walls, x, y, (8 + slack) * px);
       if (w) return L.onSelect({ t: "wall", id: w.id });
       const i = hitRect(L.room.rects, x, y);
       L.onSelect(i >= 0 ? { t: "rect", i } : null);
@@ -151,25 +155,32 @@ export function ShapeOverlay({ ctrl, plan, roomKey, sel, onSelect, onDrag, onDra
   const handle = (key: string, x: number, y: number, target: DragTarget, label: string, cursor = "grab") => (
     <g key={key} {...dragProps(target, cursor)} role="presentation" aria-label={label}>
       <circle cx={x} cy={y} r={px(HIT)} fill="transparent" />
-      <circle cx={x} cy={y} r={px(DOT)} fill="#fff" stroke={ACCENT} strokeWidth={px(2.5)} />
+      <circle cx={x} cy={y} r={px(DOT)} fill={ACCENT} stroke="var(--surface)" strokeWidth={px(2)} />
     </g>
   );
 
   /**
-   * Edge handles pushed out from the rect by 22 px, so small things (a post) stay grabbable; the body (drawn on
-   * top, grown by 8 px) wins where they overlap.
+   * Edge handles sit outside the rect, so they neither cover a thin wall nor overlap the target that moves it
+   * (handles.ts keeps the two apart, also for something as small as a post).
    */
   const edgeHandles = (r: Rect, key: string, mk: (e: Edge) => DragTarget, only?: Edge[]) => {
-    const off = px(22);
+    const ox = px(handleOffset((r[2] - r[0]) * s));
+    const oy = px(handleOffset((r[3] - r[1]) * s));
     const cx = (r[0] + r[2]) / 2;
     const cy = (r[1] + r[3]) / 2;
     const all: [Edge, number, number, string][] = [
-      ["w", r[0] - off, cy, "ew-resize"],
-      ["e", r[2] + off, cy, "ew-resize"],
-      ["n", cx, r[1] - off, "ns-resize"],
-      ["s", cx, r[3] + off, "ns-resize"],
+      ["w", r[0] - ox, cy, "ew-resize"],
+      ["e", r[2] + ox, cy, "ew-resize"],
+      ["n", cx, r[1] - oy, "ns-resize"],
+      ["s", cx, r[3] + oy, "ns-resize"],
     ];
     return all.filter(([e]) => !only || only.includes(e)).map(([e, x, y, c]) => handle(`${key}-${e}`, x, y, mk(e), `Drag the ${e} edge`, c));
+  };
+
+  /** Invisible target that moves the whole thing, at least 44 px in both directions. */
+  const body = (r: Rect, target: DragTarget, cursor = "move") => {
+    const t = bodyTarget(r, s);
+    return <rect x={t[0]} y={t[1]} width={t[2] - t[0]} height={t[3] - t[1]} fill="transparent" {...dragProps(target, cursor)} />;
   };
 
   const selRect = sel?.t === "rect" ? room.rects[sel.i] : undefined;
@@ -196,8 +207,8 @@ export function ShapeOverlay({ ctrl, plan, roomKey, sel, onSelect, onDrag, onDra
         {/* headroom lines */}
         {lines.map((l) => (
           <g key={`${l.side}-${l.h}`}>
-            <line x1={b[0]} x2={b[2]} y1={l.y} y2={l.y} stroke="#b39500" strokeWidth={px(1.5)} strokeDasharray={`${px(6)} ${px(4)}`} />
-            <text x={b[2] - px(4)} y={l.y - px(3)} fontSize={px(11)} textAnchor="end" fill="#7a6600" stroke="#fff" strokeWidth={px(3)} paintOrder="stroke">
+            <line x1={b[0]} x2={b[2]} y1={l.y} y2={l.y} stroke="var(--muted)" strokeWidth={px(1.5)} strokeDasharray={`${px(6)} ${px(4)}`} />
+            <text x={b[2] - px(4)} y={l.y - px(3)} fontSize={px(12)} textAnchor="end" fill="var(--fg)" stroke="var(--bg)" strokeWidth={px(3)} paintOrder="stroke">
               {l.h.toFixed(2)} m
             </text>
           </g>
@@ -227,7 +238,7 @@ export function ShapeOverlay({ ctrl, plan, roomKey, sel, onSelect, onDrag, onDra
               <line
                 key={o.id}
                 {...openingSeg(w, o)}
-                stroke={o.kind === "door" ? "#8a5a2b" : "#1c7ed6"}
+                stroke={isSel ? ACCENT : o.kind === "door" ? DOOR : WINDOW}
                 strokeWidth={px(isSel ? 9 : 5)}
                 strokeLinecap="round"
                 strokeOpacity={isSel ? 1 : 0.75}
@@ -240,9 +251,9 @@ export function ShapeOverlay({ ctrl, plan, roomKey, sel, onSelect, onDrag, onDra
         {fixtures.map((f) =>
           rectEl(f.rect, {
             key: f.id,
-            fill: f.id === selFix?.id ? ACCENT : "#7048e8",
+            fill: f.id === selFix?.id ? ACCENT : FIXTURE,
             fillOpacity: f.id === selFix?.id ? 0.3 : 0.08,
-            stroke: f.id === selFix?.id ? ACCENT : "#7048e8",
+            stroke: f.id === selFix?.id ? ACCENT : FIXTURE,
             strokeWidth: f.id === selFix?.id ? 2 : 1,
             strokeDasharray: f.solid ? undefined : "3 3",
           }),
@@ -258,19 +269,20 @@ export function ShapeOverlay({ ctrl, plan, roomKey, sel, onSelect, onDrag, onDra
         {selWall && (
           <>
             {edgeHandles(selWall.rect, selWall.id, (edge) => ({ t: "wallEdge", id: selWall.id, edge }), alongX(selWall.rect) ? ["w", "e"] : ["n", "s"])}
-            <rect x={selWall.rect[0]} y={selWall.rect[1]} width={selWall.rect[2] - selWall.rect[0]} height={selWall.rect[3] - selWall.rect[1]} fill="transparent" stroke="transparent" strokeWidth={px(20)} {...dragProps({ t: "wallMove", id: selWall.id }, "move")} />
+            {body(selWall.rect, { t: "wallMove", id: selWall.id })}
           </>
         )}
         {selFix && (
           <>
             {edgeHandles(selFix.rect, selFix.id, (edge) => ({ t: "fixtureEdge", id: selFix.id, edge }))}
-            <rect x={selFix.rect[0]} y={selFix.rect[1]} width={selFix.rect[2] - selFix.rect[0]} height={selFix.rect[3] - selFix.rect[1]} fill="transparent" stroke="transparent" strokeWidth={px(16)} {...dragProps({ t: "fixtureMove", id: selFix.id }, "move")} />
+            {body(selFix.rect, { t: "fixtureMove", id: selFix.id })}
           </>
         )}
         {selOp && selOpWall && (() => {
           const seg = openingSeg(selOpWall, selOp);
           const ax = alongX(selOpWall.rect);
           const arc = selOp.kind === "door" ? doorArc(selOpWall, selOp) : null;
+          const off = px(handleOffset((selOp.to - selOp.from) * s));
           const move: DragTarget = { t: "openingMove", wallId: selOpWall.id, id: selOp.id };
           return (
             <>
@@ -285,8 +297,8 @@ export function ShapeOverlay({ ctrl, plan, roomKey, sel, onSelect, onDrag, onDra
                 />
               )}
               <line {...seg} stroke="transparent" strokeWidth={px(HIT * 2)} {...dragProps(move, ax ? "ew-resize" : "ns-resize")} />
-              {handle("op-from", seg.x1 - (ax ? px(HIT) : 0), seg.y1 - (ax ? 0 : px(HIT)), { t: "openingEnd", wallId: selOpWall.id, id: selOp.id, end: "from" }, "Drag the start", ax ? "ew-resize" : "ns-resize")}
-              {handle("op-to", seg.x2 + (ax ? px(HIT) : 0), seg.y2 + (ax ? 0 : px(HIT)), { t: "openingEnd", wallId: selOpWall.id, id: selOp.id, end: "to" }, "Drag the end", ax ? "ew-resize" : "ns-resize")}
+              {handle("op-from", seg.x1 - (ax ? off : 0), seg.y1 - (ax ? 0 : off), { t: "openingEnd", wallId: selOpWall.id, id: selOp.id, end: "from" }, "Drag the start", ax ? "ew-resize" : "ns-resize")}
+              {handle("op-to", seg.x2 + (ax ? off : 0), seg.y2 + (ax ? 0 : off), { t: "openingEnd", wallId: selOpWall.id, id: selOp.id, end: "to" }, "Drag the end", ax ? "ew-resize" : "ns-resize")}
             </>
           );
         })()}

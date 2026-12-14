@@ -5,10 +5,11 @@ import { formatChf, parseChfInput, withScheme } from "../../format.ts";
 import type { FurnitureModel } from "../../../shared/plan.ts";
 import type { Person } from "../../../shared/types.ts";
 import { useDeleteFurniture, useFurniture, useUpdateFurniture } from "../../planner/api.ts";
+import { KIND_NAME } from "../../planner/kindNames.ts";
+import { Btn, Segmented } from "../../planner/ui/fields.tsx";
 
 const FIELD = "min-h-11 w-full rounded-lg border border-[var(--field-border)] bg-transparent px-2.5 py-1.5";
 const LABEL = "mb-1 block text-sm text-[var(--muted)]";
-const BTN = "inline-flex min-h-11 items-center justify-center rounded-lg px-3 hover:bg-[var(--line)]/40";
 
 const cm = (m: number) => Math.round(m * 100);
 
@@ -23,27 +24,17 @@ function Footprint({ m }: { m: Pick<FurnitureModel, "w" | "d" | "color"> }) {
   );
 }
 
+const STATUS = [["own", "Own"], ["considering", "Considering"]] as const;
+
 function StatusToggle({ model }: { model: FurnitureModel }) {
   const update = useUpdateFurniture();
   return (
-    <div role="radiogroup" aria-label={`Status of ${model.name}`} className="inline-flex rounded-lg border border-[var(--field-border)] text-sm">
-      {(["own", "considering"] as const).map((s) => {
-        const on = model.status === s;
-        return (
-          <button
-            key={s}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            disabled={update.isPending}
-            onClick={() => !on && update.mutate({ id: model.id, status: s })}
-            className={`min-h-11 px-2.5 first:rounded-l-lg last:rounded-r-lg ${on ? "bg-[var(--accent-fill)] text-white" : "text-[var(--muted)]"}`}
-          >
-            {s === "own" ? "Own" : "Considering"}
-          </button>
-        );
-      })}
-    </div>
+    <Segmented
+      label={`Status of ${model.name}`}
+      options={STATUS}
+      value={model.status}
+      onChange={(status) => status !== model.status && !update.isPending && update.mutate({ id: model.id, status })}
+    />
   );
 }
 
@@ -129,10 +120,8 @@ function EditForm({ model, people, onDone }: { model: FurnitureModel; people: Pe
       </div>
       {error && <p role="alert" className="col-span-2 text-sm text-[var(--danger)] md:col-span-4">{error}</p>}
       <div className="col-span-2 flex justify-end gap-2 md:col-span-4">
-        <button type="button" className={BTN} onClick={onDone}>Cancel</button>
-        <button type="submit" disabled={update.isPending} className="inline-flex min-h-11 items-center rounded-lg bg-[var(--accent-fill)] px-4 font-medium text-white disabled:opacity-50">
-          Save
-        </button>
+        <Btn onClick={onDone}>Cancel</Btn>
+        <Btn type="submit" variant="primary" disabled={update.isPending}>Save</Btn>
       </div>
     </form>
   );
@@ -149,27 +138,27 @@ function FurnitureRow({ model, people }: { model: FurnitureModel; people: Person
     <li className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3">
       <div className="flex flex-wrap items-start gap-3">
         <Footprint m={model} />
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{model.name}</p>
+        <div className="min-w-0 flex-1 break-words">
+          <p className="font-medium">{model.name}</p>
           <p className="text-sm text-[var(--muted)]">
-            {model.kind} · {cm(model.w)} × {cm(model.d)} × {cm(model.h)} cm · {owner}
+            {KIND_NAME[model.kind]} · {cm(model.w)} × {cm(model.d)} × {cm(model.h)} cm · {owner}
           </p>
-          <p className="text-sm">
-            {model.priceCents != null && <span className="mr-3">{formatChf(model.priceCents)}</span>}
-            {model.url && (
-              <a href={model.url} target="_blank" rel="noreferrer" className="text-[var(--accent)] underline">Shop</a>
-            )}
-          </p>
+          {(model.priceCents != null || model.url) && (
+            <p className="flex flex-wrap items-center gap-x-3 text-sm">
+              {model.priceCents != null && <span>{formatChf(model.priceCents)}</span>}
+              {model.url && (
+                <a href={model.url} target="_blank" rel="noreferrer" className="inline-flex min-h-11 min-w-11 items-center text-[var(--accent)] underline">Shop</a>
+              )}
+            </p>
+          )}
           {model.notes && <p className="mt-1 line-clamp-2 text-sm text-[var(--muted)]">{model.notes}</p>}
         </div>
-        <div className="flex basis-full items-center gap-1 md:basis-auto">
+        <div className="flex basis-full flex-wrap items-center gap-1.5 md:basis-auto">
           <StatusToggle model={model} />
-          <button type="button" className={`${BTN} ml-auto md:ml-2`} aria-expanded={editing} onClick={() => setEditing(!editing)}>
+          <Btn className="ml-auto md:ml-2" aria-expanded={editing} onClick={() => setEditing(!editing)}>
             {editing ? "Close" : "Edit"}
-          </button>
-          <button type="button" aria-label={`Delete ${model.name}`} className={`${BTN} text-[var(--danger)]`} onClick={onDelete}>
-            Delete
-          </button>
+          </Btn>
+          <Btn variant="danger" aria-label={`Delete ${model.name}`} onClick={onDelete}>Delete</Btn>
         </div>
       </div>
       {remove.isError && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">Could not delete. Please try again.</p>}
@@ -192,8 +181,7 @@ export default function FurnitureManager() {
         <h1 className="text-xl font-semibold">My furniture</h1>
       </div>
       <p className="text-sm text-[var(--muted)]">
-        New pieces come from an agent with the <code className="whitespace-nowrap">add-furniture</code> skill, or from the room planner with “Save to
-        My furniture”. Here you can correct them, mark what you own, or remove them.
+        What you own or are thinking of buying. To add a piece, select it in a room and tap “Save to My furniture”.
       </p>
       {furniture.isPending ? (
         <p className="text-[var(--muted)]">Loading…</p>

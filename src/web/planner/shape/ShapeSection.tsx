@@ -19,7 +19,7 @@ export default function ShapeSection({ floorId }: { floorId: number }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="space-y-2">
-      <Note>Walls, doors, windows, fixed parts like posts and radiators, and the ceiling come from the floor plan.</Note>
+      <Note>Change walls, doors, windows, the ceiling and fixed parts like posts and radiators.</Note>
       <div className="flex flex-wrap gap-1.5">
         <Btn variant="primary" onClick={() => ctx?.start()} disabled={!ctx || ctx.editing}>
           Edit shape
@@ -39,7 +39,7 @@ function History({ floorId }: { floorId: number }) {
   const people = usePeople();
   const restore = useRestoreFloor();
   const current = floors.data?.find((f) => f.id === floorId)?.version;
-  const name = (id: number | null) => (id == null ? "an agent" : (people.data?.find((p) => p.id === id)?.name ?? `person ${id}`));
+  const name = (id: number | null) => (id == null ? "outside the app" : (people.data?.find((p) => p.id === id)?.name ?? `person ${id}`));
 
   if (history.isPending) return <Note>Loading the history…</Note>;
   if (history.isError) return <p role="alert" className="text-sm text-[var(--danger)]">The history couldn't be loaded.</p>;
@@ -49,7 +49,7 @@ function History({ floorId }: { floorId: number }) {
       <ul className="divide-y divide-[var(--line)] text-sm" aria-label="Floor plan versions">
         {history.data.map((h) => (
           <li key={h.version} className="flex min-h-11 items-center gap-2 py-1">
-            <span className="flex-1">
+            <span className="min-w-0 flex-1 break-words">
               <b className="tabular-nums">v{h.version}</b> · {when(h.createdAt)} · {name(h.updatedBy)}
             </span>
             {h.version === current ? (
