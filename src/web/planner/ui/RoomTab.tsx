@@ -48,15 +48,13 @@ export interface RoomTabProps {
   show: ShowOptions;
   onShow: (s: Partial<ShowOptions>) => void;
   onClearMeasure: () => void;
-  /** Resets the camera to the whole room. */
-  onFit?: () => void;
   /** Task G: the "Edit shape" entry (a button or link). */
   editShape?: ReactNode;
   /** Task F: rename, owner, link to the app room. */
   roomSettings?: ReactNode;
 }
 
-export function RoomTab({ plan, roomKey, ctx, closedDoors, onToggleDoor, show, onShow, onClearMeasure, onFit, editShape, roomSettings }: RoomTabProps) {
+export function RoomTab({ plan, roomKey, ctx, closedDoors, onToggleDoor, show, onShow, onClearMeasure, editShape, roomSettings }: RoomTabProps) {
   const facts = useMemo(() => roomFacts(plan, roomKey), [plan, roomKey]);
   const area = useMemo(() => netFloorArea(plan, roomKey), [plan, roomKey]);
   const note = plan.rooms.find((r) => r.key === roomKey)?.note;
@@ -72,7 +70,6 @@ export function RoomTab({ plan, roomKey, ctx, closedDoors, onToggleDoor, show, o
       <Check label="Furniture names in plan" checked={show.names} onChange={(v) => onShow({ names: v })} />
       <Check label="Ceiling in 3D view" checked={show.ceiling} onChange={(v) => onShow({ ceiling: v })} />
       <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {onFit && <Btn onClick={onFit}>Centre the room</Btn>}
         <Btn onClick={onClearMeasure}>Clear measurements</Btn>
       </div>
 

@@ -147,6 +147,8 @@ export class PlannerController {
   private show: ShowOptions;
   private room: RoomMeshes | null = null;
   private insetTop = 0;
+  /** The user turned or zoomed the 3D view: size changes leave it alone then. */
+  private orbitMoved = false;
   private insetBottom = 0;
   /** The colour scheme the room meshes were built for. */
   private roomDark = false;
@@ -253,8 +255,14 @@ export class PlannerController {
     this.orbitControls.enableDamping = true;
     this.orbitControls.maxPolarAngle = Math.PI * 0.49;
     this.orbitControls.minDistance = 2;
-    this.orbitControls.maxDistance = 20;
+    this.orbitControls.maxDistance = 30;
     this.orbitControls.addEventListener("change", this.markDirty);
+    let turning = false;
+    this.orbitControls.addEventListener("start", () => (turning = true));
+    this.orbitControls.addEventListener("end", () => (turning = false));
+    this.orbitControls.addEventListener("change", () => {
+      if (turning) this.orbitMoved = true;
+    });
 
     cv.addEventListener("pointerdown", this.onDown, { capture: true });
     cv.addEventListener("pointermove", this.onMove);
@@ -371,12 +379,19 @@ export class PlannerController {
     const [x0, y0, x1, y1] = this.bounds;
     const cx = (x0 + x1) / 2;
     const cy = (y0 + y1) / 2;
-    const span = Math.max(x1 - x0, y1 - y0);
     this.fitPlanView();
+    this.orbitMoved = false;
+    this.fitOrbitView(cx, cy);
+    this.dirty = true;
+  }
+
+  /** 3D view of the whole room from the south; further back on canvases taller than wide, so the sides fit too. */
+  private fitOrbitView(cx: number, cy: number) {
+    const [x0, y0, x1, y1] = this.bounds;
+    const span = Math.max(x1 - x0, y1 - y0) * Math.max(1, 1.1 / (this.width / this.height));
     this.pcam.position.set(cx + span * 0.25, span * 1.1, cy + span * 1.05);
     this.orbitControls.target.set(cx, 0, cy);
     this.orbitControls.update();
-    this.dirty = true;
   }
 
   /** The canvas (the shape editor listens to taps on it). */
@@ -394,6 +409,7 @@ export class PlannerController {
     if (on === this.shapeEditing) return;
     this.shapeEditing = on;
     if (on && this.measuring) this.toggleMeasure();
+    this.applyMode();
     for (const e of this.pieces.values()) e.key = ""; // rebuild every piece with / without dimming
     this.queueSync();
   }
@@ -630,7 +646,7 @@ export class PlannerController {
       this.room.room.visible = this.room.slope.visible = m !== "plan";
       this.room.dims.visible = this.show.dims && m !== "walk" && !this.compact;
       this.room.compactDims.visible = this.show.dims && m !== "walk" && this.compact;
-      this.room.contours.visible = this.show.dims && m !== "walk";
+      this.room.contours.visible = this.show.dims && m !== "walk" && !this.shapeEditing; // the shape editor draws its own
       cutAwayWalls(this.room.walls, m === "orbit" ? this.pcam.position : null);
     }
     for (const l of this.lights) l.light.intensity = l.full * (m === "plan" ? PLAN_LIGHT : 1);
@@ -676,6 +692,7 @@ export class PlannerController {
     const moved = this.fitAt && (Math.abs(this.ocam.zoom - 1) > 1e-3 || Math.hypot(t.x - this.fitAt.x, t.z - this.fitAt.y) > 0.01);
     if (moved) this.keepPlanView(scale);
     else this.fitPlanView();
+    if (!this.orbitMoved) this.fitOrbitView((this.bounds[0] + this.bounds[2]) / 2, (this.bounds[1] + this.bounds[3]) / 2);
     if (wasCompact !== this.compact) this.applyMode();
     this.dirty = true;
   }
@@ -789,7 +806,7 @@ export class PlannerController {
     };
     for (const l of this.roomLabels) {
       const dims = !l.dims || (l.dims === "compact") === small;
-      add(l, m !== "walk" && dims && !(l.minor && hideMinor) && (l.kind === "note" || this.show.dims), LABEL_PRIORITY[l.kind] + (l.kind === "dim" && l.minor ? 0.5 : 0));
+      add(l, m !== "walk" && dims && !(l.kind === "contour" && this.shapeEditing) && !(l.minor && hideMinor) && (l.kind === "note" || this.show.dims), LABEL_PRIORITY[l.kind] + (l.kind === "dim" && l.minor ? 0.5 : 0));
     }
     // The selected piece's clearance labels sit on its name: its name is in the panel, so drop the label then.
     const clr = this.clrLabels.length > 0;

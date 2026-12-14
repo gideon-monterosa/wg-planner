@@ -44,7 +44,7 @@ function pointer(type: "pointerDown" | "pointerMove" | "pointerUp", el: Element,
 
 it("reports its stops and follows a drag on the header, without tapping the tab under the finger", () => {
   const { sheet, tab, onTab, onHeights } = setup();
-  expect(onHeights).toHaveBeenLastCalledWith({ peek: 70, half: 250, full: 460 });
+  expect(onHeights).toHaveBeenLastCalledWith({ peek: 70, half: 250, full: 492 });
   expect(sheet.style.height).toBe("70px");
   pointer("pointerDown", tab, 450, 0);
   pointer("pointerMove", tab, 300, 500);

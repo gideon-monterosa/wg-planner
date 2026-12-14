@@ -67,7 +67,7 @@ export function PieceBar({ piece: p, result, onTurn, onDuplicate, onDelete, onDo
         <span className="flex-1" />
         {onEdit && (
           <Btn aria-expanded={editing} onClick={onEdit}>
-            Edit
+            {editing ? "Hide" : "Edit"}
           </Btn>
         )}
         <Btn variant="primary" onClick={onDone}>

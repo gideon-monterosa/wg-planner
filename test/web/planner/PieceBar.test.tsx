@@ -26,7 +26,7 @@ it("has no Edit button in the side panel, and tells whether the editor is open i
   const { rerender } = render(<PieceBar piece={bed} result={OK} {...h} />);
   expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
   rerender(<PieceBar piece={bed} result={OK} {...h} onEdit={onEdit} editing />);
-  expect(screen.getByRole("button", { name: "Edit" })).toHaveAttribute("aria-expanded", "true");
+  expect(screen.getByRole("button", { name: "Hide" })).toHaveAttribute("aria-expanded", "true");
 });
 
 it("names the worst finding first", () => {

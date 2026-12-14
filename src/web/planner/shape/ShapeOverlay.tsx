@@ -201,6 +201,10 @@ export function ShapeOverlay({ ctrl, plan, roomKey, sel, onSelect, onDrag, onDra
     return ax ? { x1: o.from, y1: mid, x2: o.to, y2: mid } : { x1: mid, y1: o.from, x2: mid, y2: o.to };
   };
 
+  // Headroom labels closer than a text line to one already shown are left out (small screens).
+  const labelled: typeof lines = [];
+  for (const l of lines) if (labelled.every((o) => Math.abs(o.y - l.y) >= px(14))) labelled.push(l);
+
   return (
     <svg className="pointer-events-none absolute inset-0 size-full" aria-hidden="true">
       <g transform={`matrix(${view.sx} 0 0 ${view.sy} ${view.tx} ${view.ty})`}>
@@ -208,9 +212,11 @@ export function ShapeOverlay({ ctrl, plan, roomKey, sel, onSelect, onDrag, onDra
         {lines.map((l) => (
           <g key={`${l.side}-${l.h}`}>
             <line x1={b[0]} x2={b[2]} y1={l.y} y2={l.y} stroke="var(--muted)" strokeWidth={px(1.5)} strokeDasharray={`${px(6)} ${px(4)}`} />
-            <text x={b[2] - px(4)} y={l.y - px(3)} fontSize={px(12)} textAnchor="end" fill="var(--fg)" stroke="var(--bg)" strokeWidth={px(3)} paintOrder="stroke">
-              {l.h.toFixed(2)} m
-            </text>
+            {labelled.includes(l) && (
+              <text x={b[2] - px(4)} y={l.y - px(3)} fontSize={px(12)} textAnchor="end" fill="var(--fg)" stroke="var(--bg)" strokeWidth={px(3)} paintOrder="stroke">
+                {l.h.toFixed(2)} m
+              </text>
+            )}
           </g>
         ))}
 

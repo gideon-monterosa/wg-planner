@@ -2,6 +2,8 @@
 
 :root {
   color-scheme: light;
+  /* The home indicator's height; a variable so scripts can read it. */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
   --own: #1f6fc9;
   --shared: #eb6834;
   --together: #118a5f;

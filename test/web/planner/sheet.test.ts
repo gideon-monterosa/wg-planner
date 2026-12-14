@@ -6,9 +6,9 @@ describe("bottom sheet stops", () => {
   const h = sheetHeights(524, 70); // folded iPhone Duo below the app bar
 
   it("sizes the stops from the container", () => {
-    expect(h).toEqual({ peek: 70, half: 262, full: 482 });
+    expect(h).toEqual({ peek: 70, half: 262, full: 516 });
     // A tall header still leaves some content at half, and no stop is taller than full.
-    expect(sheetHeights(300, 120)).toEqual({ peek: 120, half: 240, full: 276 });
+    expect(sheetHeights(300, 120)).toEqual({ peek: 120, half: 240, full: 292 });
     expect(sheetHeights(100, 120)).toEqual({ peek: 120, half: 120, full: 120 });
   });
 

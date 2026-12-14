@@ -80,13 +80,13 @@ function loadShow(): ShowOptions {
 }
 
 /** One line each (they must fit 360 px). The modes' hints show once per browser, the other two every time. */
+const coarse = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
 const HINTS: Record<PlannerMode, string> = {
   plan: "Tap a piece to select it, then drag it",
   orbit: "Drag to look around, tap a piece to select it",
-  walk: "Stick or WASD to walk, drag to look around",
+  walk: coarse ? "Use the stick to walk, drag to look around" : "WASD or the stick to walk, drag to look around",
 };
 const MEASURE_HINT = "Tap two points on the floor to measure";
-const SHAPE_HINT = "Tap a wall, door or fixture, then drag its handles";
 const MODES: readonly (readonly [PlannerMode, string])[] = [
   ["plan", "Plan"],
   ["orbit", "3D"],
@@ -206,12 +206,16 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
   useEffect(() => {
     const bar = barRef.current;
     if (!bar || !ctrlReady) return;
-    const update = () => ctrlReady.setInsets({ top: bar.offsetTop + bar.offsetHeight, bottom: insetBottom });
+    const update = () => {
+      // Beside the side panel nothing covers the bottom but the home indicator.
+      const safe = wide ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--safe-bottom")) || 0 : 0;
+      ctrlReady.setInsets({ top: bar.offsetTop + bar.offsetHeight, bottom: insetBottom + safe });
+    };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(bar);
     return () => ro.disconnect();
-  }, [ctrlReady, insetBottom]);
+  }, [ctrlReady, insetBottom, wide]);
   useEffect(() => ctrl.current?.setPlan(plan, roomKey), [plan, roomKey]);
   useEffect(() => ctrl.current?.setPlacements(doc.placements), [doc.placements]);
   useEffect(() => ctrl.current?.setClosedDoors(doc.closedDoors), [doc.closedDoors]);
@@ -228,12 +232,13 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
   // Shape editing: plan view, furniture dimmed and not selectable, the panel shows the editor.
   useEffect(() => {
     ctrl.current?.setShapeEditing(shape.editing);
+    panelRef.current?.scrollTo?.({ top: 0 });
     if (!shape.editing) return;
     setMode("plan");
     setMeasuring(false);
     setSelected(null);
     setStop("half");
-    setHint(SHAPE_HINT);
+    setHint(null);
     return () => setStop("peek");
   }, [shape.editing]);
   // Drop a selection whose piece is gone (undo, reload).
@@ -374,7 +379,7 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
   const result = sel && (checks.get(sel.id) ?? check(ctx, doc.placements, sel));
 
   const header = shape.editing ? (
-    wide ? null : <p className="pb-2 text-center text-xs text-[var(--muted)]">Editing the shape</p>
+    null
   ) : sel && result ? (
     <PieceBar
       piece={sel}
@@ -479,7 +484,6 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
             show={show}
             onShow={(s) => setShowState((o) => ({ ...o, ...s }))}
             onClearMeasure={() => ctrl.current?.clearMeasure()}
-            onFit={() => ctrl.current?.fit()}
             editShape={editShape}
             roomSettings={roomSettings}
           />
@@ -506,13 +510,22 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
           />
         )}
         <div ref={barRef} className="pointer-events-none absolute inset-x-2.5 top-2.5 flex h-11 items-center gap-1.5 *:pointer-events-auto">
-          <Segmented label="View" options={MODES} value={mode} onChange={chooseMode} className="shrink-0" />
+          {!shape.editing && <Segmented label="View" options={MODES} value={mode} onChange={chooseMode} className="shrink-0" />}
           {mode !== "walk" && !shape.editing && (
             <ToolButton>
               <IconBtn label="Measure" aria-pressed={measuring} variant={measuring ? "on" : "default"} onClick={toggleMeasure}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M3 16.5 16.5 3 21 7.5 7.5 21z" />
                   <path d="m7 12.5 2 2M10 9.5l3 3M13 6.5l2 2" />
+                </svg>
+              </IconBtn>
+            </ToolButton>
+          )}
+          {mode !== "walk" && (
+            <ToolButton>
+              <IconBtn label="Show whole room" onClick={() => ctrl.current?.fit()}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" />
                 </svg>
               </IconBtn>
             </ToolButton>

@@ -5,12 +5,14 @@ export type SheetHeights = Record<SheetStop, number>;
 const ORDER: readonly SheetStop[] = ["peek", "half", "full"];
 /** Content that should at least show at half, also when the header is tall. */
 const MIN_BODY = 120;
+/** Canvas left above the sheet at full: a sliver, so the toolbar under it isn't cut in half. */
+const FULL_GAP = 8;
 /** px/ms: a faster release moves on to the next stop instead of the nearest one. */
 const FLING = 0.4;
 
 /** Stop heights in px for a container; `peek` is the measured handle, header and safe area. */
 export function sheetHeights(container: number, peek: number): SheetHeights {
-  const full = Math.max(peek, Math.round(container * 0.92));
+  const full = Math.max(peek, container - FULL_GAP);
   const half = Math.min(full, Math.max(Math.round(container * 0.5), peek + MIN_BODY));
   return { peek, half, full };
 }

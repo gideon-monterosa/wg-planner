@@ -91,16 +91,6 @@ export function LayoutsSection({ roomId, plan, roomKey, layouts, activeId, place
   return (
     <>
       <H2>My layouts</H2>
-      <Note>Save the room as it is now to compare ideas. Everyone in the flat sees these layouts.</Note>
-      <div className="flex items-end gap-1.5">
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-[var(--muted)]">
-          Name
-          <input className={inputCls} value={name} maxLength={60} placeholder="e.g. Desk first" onChange={(e) => setName(e.target.value)} />
-        </label>
-        <Btn variant="primary" className="shrink-0 whitespace-nowrap" onClick={saveAsNew} disabled={busy}>
-          Save as new
-        </Btn>
-      </div>
       {err && (
         <p role="alert" className="mt-1.5 text-sm text-[var(--danger)]">
           {err}
@@ -193,6 +183,16 @@ export function LayoutsSection({ roomId, plan, roomKey, layouts, activeId, place
           })}
         </ul>
       )}
+      <Note>Save the room as it is now to compare ideas. Everyone in the flat sees these layouts.</Note>
+      <div className="flex items-end gap-1.5">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-[var(--muted)]">
+          Name
+          <input className={inputCls} value={name} maxLength={60} placeholder="e.g. Desk first" onChange={(e) => setName(e.target.value)} />
+        </label>
+        <Btn variant="primary" className="shrink-0 whitespace-nowrap" onClick={saveAsNew} disabled={busy}>
+          Save as new
+        </Btn>
+      </div>
     </>
   );
 }

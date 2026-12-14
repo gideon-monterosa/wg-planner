@@ -119,7 +119,7 @@ export function PieceEditor({ ctx, placements, piece: p, result: r, models, onAp
           <StatusRow key={l.text} level={l.level} text={l.text} />
         ))}
       </ul>
-      <p className="mt-2 hidden text-xs text-[var(--muted)] md:block">Arrow keys move it 1 cm (Shift: 10 cm), R turns it.</p>
+      <p className="pointer-coarse:hidden mt-2 hidden text-xs text-[var(--muted)] md:block">Arrow keys move it 1 cm (Shift: 10 cm), R turns it.</p>
 
       {p.style === "teddy" && (
         <>
