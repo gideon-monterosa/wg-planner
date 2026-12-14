@@ -1,11 +1,14 @@
-/** The Furnish tab: doors, the selected piece, My furniture, the generic catalog, the pieces in the room, My layouts. */
+/** The Furnish tab: My furniture, the generic catalog and the pieces in the room. */
 import { useState, type ReactNode } from "react";
+import { Link } from "wouter";
 import type { FurnitureModel, Placement } from "../../../shared/plan.ts";
 import { formatChf } from "../../format.ts";
 import { CATS, type CatalogItem } from "../catalog.ts";
-import { isOnTop, isWallKind, type CheckResult, type RoomContext } from "../geometry.ts";
+import { isOnTop, isWallKind, type CheckResult } from "../geometry.ts";
 import { pipeModules } from "../kinds/pipe.ts";
 import { Btn, Empty, H2, Note } from "./fields.tsx";
+import { Dot } from "./PieceBar.tsx";
+import { shortStatus } from "./status.ts";
 import { cm } from "./units.ts";
 
 const OPEN_KEY = "planner.openCats";
@@ -19,78 +22,63 @@ function loadOpen(): Set<string> {
   return new Set(["Lighting"]);
 }
 
-export function DoorsSection({ ctx, closedDoors, onToggle }: { ctx: RoomContext; closedDoors: readonly string[]; onToggle: (id: string) => void }) {
-  if (!ctx.doors.length) return null;
-  return (
-    <>
-      <H2>Doors</H2>
-      <Note>Close the door you won’t use: its swing stops counting and you can put furniture against it.</Note>
-      <div className="flex flex-wrap gap-1.5">
-        {ctx.doors.map((d) => {
-          const closed = closedDoors.includes(d.id);
-          return (
-            <Btn key={d.id} variant={closed ? "on" : "default"} aria-pressed={closed} onClick={() => onToggle(d.id)}>
-              {cap(d.name)}: {closed ? "closed" : "in use"}
-            </Btn>
-          );
-        })}
-      </div>
-    </>
-  );
-}
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
 export interface LibraryProps {
   models: readonly FurnitureModel[] | undefined;
   onPlace: (m: FurnitureModel) => void;
-  onToggleStatus: (m: FurnitureModel) => void;
 }
 
-export function LibrarySection({ models, onPlace, onToggleStatus }: LibraryProps) {
+export function LibrarySection({ models, onPlace }: LibraryProps) {
   return (
     <>
-      <H2>My furniture</H2>
-      <Note>Pieces you own or are considering. Select a placed piece and tap “Save to My furniture” to add it here.</Note>
+      <div className="mb-1 flex items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">My furniture</h2>
+        <Link href="/plan/furniture" aria-label="Manage My furniture" className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm text-[var(--accent)] underline">
+          Manage
+        </Link>
+      </div>
       {!models ? (
         <Note>Loading…</Note>
       ) : models.length === 0 ? (
-        <Empty>Nothing saved yet.</Empty>
+        <Empty>Nothing saved yet. Select a piece in the room and save it from its editor.</Empty>
       ) : (
-        <ul>
+        <ul className="space-y-2">
           {models.map((m) => (
-            <li key={m.id} className="grid grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-2 border-b border-[var(--line)] px-1.5 py-2 text-sm">
-              <i aria-hidden="true" className="size-3.5 rounded-sm border border-black/20" style={{ background: m.color }} />
-              <span className="min-w-0">
-                <span className="block break-words">{m.name}</span>
-                <small className="text-[var(--muted)] tabular-nums">
-                  {cm(m.w)}×{cm(m.d)}×{cm(m.h)} cm
+            <li key={m.id} className="flex items-center gap-3 rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3">
+              <Colour color={m.color} />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium" title={m.name}>
+                  {m.name}
+                </p>
+                <p className="text-xs text-[var(--muted)] tabular-nums">
+                  {cm(m.w)} × {cm(m.d)} × {cm(m.h)} cm
                   {m.kind === "pipe" ? ` · ${pipeModules(m.params).length} modules` : ""}
+                </p>
+                <p className="text-xs text-[var(--muted)]">
+                  {m.status === "own" ? "Own" : "Considering"}
                   {m.priceCents != null ? ` · ${formatChf(m.priceCents)}` : ""}
                   {/^https:\/\//.test(m.url) && (
                     <>
                       {" · "}
-                      <a href={m.url} target="_blank" rel="noopener noreferrer" className="text-[var(--accent)] underline">
-                        shop
+                      <a href={m.url} target="_blank" rel="noopener noreferrer" aria-label={`Shop page of ${m.name} (new tab)`} className="-mx-2 -my-3 inline-block px-2 py-3 text-[var(--accent)] underline">
+                        Shop
                       </a>
                     </>
                   )}
-                </small>
-              </span>
-              <span className="flex flex-wrap justify-end gap-1">
-                <Btn onClick={() => onToggleStatus(m)} aria-label={`${m.name}: ${m.status === "own" ? "own" : "considering"}. Tap to change.`}>
-                  {m.status === "own" ? "Own" : "Considering"}
-                </Btn>
-                <Btn variant="primary" onClick={() => onPlace(m)} aria-label={`Place ${m.name}`}>
-                  Place
-                </Btn>
-              </span>
+                </p>
+              </div>
+              <Btn variant="primary" className="shrink-0" onClick={() => onPlace(m)} aria-label={`Place ${m.name}`}>
+                Place
+              </Btn>
             </li>
           ))}
         </ul>
       )}
     </>
   );
+}
+
+function Colour({ color }: { color: string }) {
+  return <i aria-hidden="true" className="size-4 shrink-0 rounded-sm border border-[var(--field-border)]" style={{ background: color }} />;
 }
 
 export function CatalogSection({ onAdd }: { onAdd: (item: CatalogItem) => void }) {
@@ -109,25 +97,22 @@ export function CatalogSection({ onAdd }: { onAdd: (item: CatalogItem) => void }
   return (
     <>
       <H2>Generic pieces</H2>
-      <Note>
-        Pieces marked “on top” land on the selected piece (a table, nightstand, wall shelf…) or on a free surface; drag them onto anything, including counters and
-        built-in shelves. Wall pieces snap to the nearest wall.
-      </Note>
+      <Note>“On top” pieces land on the last table or shelf you selected.</Note>
       {CATS.map((c) => (
-        <details key={c.name} open={open.has(c.name)} onToggle={(e) => toggle(c.name, (e.target as HTMLDetailsElement).open)} className="my-1.5 rounded-xl border border-[var(--line)] px-2.5">
-          <summary className="flex min-h-11 cursor-pointer items-center gap-1 text-[14.5px] font-semibold">
-            {c.name} <small className="font-normal text-[var(--muted)]">{c.items.length}</small>
+        <details key={c.name} open={open.has(c.name)} onToggle={(e) => toggle(c.name, (e.target as HTMLDetailsElement).open)} className="my-2 rounded-lg border border-[var(--line)] px-3">
+          <summary className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-medium">
+            {c.name} <span className="text-xs font-normal text-[var(--muted)]">{c.items.length}</span>
           </summary>
-          <div className="mb-2.5 grid grid-cols-3 gap-1.5">
+          <div className="mb-3 grid grid-cols-2 gap-2 min-[1100px]:grid-cols-3 sm:max-md:grid-cols-3">
             {c.items.map((it, i) => (
               <button
                 key={i}
                 type="button"
                 onClick={() => onAdd(it)}
-                className="min-h-11 cursor-pointer rounded-lg border border-[var(--line)] px-2 py-1.5 text-left text-[13px] leading-tight hover:bg-[var(--line)]/50"
+                className="min-h-11 min-w-0 cursor-pointer rounded-lg border border-[var(--line)] px-2.5 py-2 text-left text-sm break-words hover:bg-[var(--line)]/40"
               >
                 {it.name}
-                <span className="block text-[11.5px] text-[var(--muted)]">
+                <span className="block text-xs text-[var(--muted)] tabular-nums">
                   {isWallKind(it) ? "wall · " : isOnTop(it) ? "on top · " : ""}
                   {cm(it.w)}×{cm(it.d)}
                   {it.h > 0.02 ? `×${cm(it.h)}` : ""}
@@ -141,31 +126,30 @@ export function CatalogSection({ onAdd }: { onAdd: (item: CatalogItem) => void }
   );
 }
 
-export function InRoomSection({ placements, checks, selected, onSelect }: { placements: readonly Placement[]; checks: ReadonlyMap<string, CheckResult>; selected: string | null; onSelect: (id: string) => void }) {
+export function InRoomSection({ placements, checks, onSelect }: { placements: readonly Placement[]; checks: ReadonlyMap<string, CheckResult>; onSelect: (id: string) => void }) {
   if (!placements.length) return null;
   return (
     <>
       <H2>In the room</H2>
-      <ul>
+      <ul className="divide-y divide-[var(--line)]">
         {placements.map((p) => {
           const r = checks.get(p.id);
-          const on = p.id === selected;
+          const status = r && shortStatus(r);
           return (
             <li key={p.id}>
-              <button
-                type="button"
-                aria-current={on || undefined}
-                onClick={() => onSelect(p.id)}
-                className={`grid min-h-11 w-full cursor-pointer grid-cols-[14px_minmax(0,1fr)_auto] items-center gap-2 rounded-md border-b border-[var(--line)] px-1.5 py-2 text-left text-sm ${
-                  on ? "bg-[#fff8b8] dark:bg-[#4a4515]" : ""
-                }`}
-              >
-                <i aria-hidden="true" className="size-3.5 rounded-sm border border-black/20" style={{ background: p.color }} />
-                <span className="truncate">{p.name}</span>
-                <small className={`whitespace-nowrap tabular-nums ${r?.bad ? "text-[var(--danger)]" : "text-[var(--muted)]"}`}>
-                  {cm(p.w)}×{cm(p.d)}×{cm(p.h)}
-                  {r?.bad ? " · !" : r?.mid ? " · door/overlap" : ""}
-                </small>
+              <button type="button" onClick={() => onSelect(p.id)} className="flex min-h-11 w-full cursor-pointer items-center gap-3 py-1.5 text-left hover:bg-[var(--line)]/40">
+                <Colour color={p.color} />
+                <span className="min-w-0 flex-1 truncate text-sm">{p.name}</span>
+                {status && status.level !== "ok" ? (
+                  <span className={`flex shrink-0 items-center gap-1.5 text-xs ${status.level === "bad" ? "text-[var(--danger)]" : ""}`}>
+                    <Dot level={status.level} />
+                    {status.text}
+                  </span>
+                ) : (
+                  <span className="shrink-0 text-xs text-[var(--muted)] tabular-nums">
+                    {cm(p.w)} × {cm(p.d)}
+                  </span>
+                )}
               </button>
             </li>
           );
