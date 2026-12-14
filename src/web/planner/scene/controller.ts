@@ -121,6 +121,7 @@ export class PlannerController {
   private show: ShowOptions;
   private room: RoomMeshes | null = null;
   private insetTop = 0;
+  private insetBottom = 0;
   /** The colour scheme the room meshes were built for. */
   private roomDark = false;
   private roomLabels: Label[] = [];
@@ -315,11 +316,13 @@ export class PlannerController {
     this.drawMeasure();
   }
 
-  /** Pixels at the top of the view covered by the page's toolbar; plan and 3D fit the room below them. */
-  setInsetTop(px: number): void {
-    const v = Math.max(0, Math.round(px));
-    if (v === this.insetTop) return;
-    this.insetTop = v;
+  /** Pixels covered by the page's toolbar (top) and bottom sheet; plan and 3D fit the room between them. */
+  setInsets({ top, bottom }: { top: number; bottom: number }): void {
+    const t = Math.max(0, Math.round(top));
+    const b = Math.max(0, Math.round(bottom));
+    if (t === this.insetTop && b === this.insetBottom) return;
+    this.insetTop = t;
+    this.insetBottom = b;
     this.resize();
   }
 
@@ -590,17 +593,19 @@ export class PlannerController {
     this.width = w;
     this.height = h;
     this.renderer.setSize(w, h, false);
-    // The toolbar covers the top `inset` pixels: plan and 3D centre the room in the part below it.
+    // The toolbar and the bottom sheet cover parts of the canvas: plan and 3D centre the room in what's left.
     const inset = Math.min(this.insetTop, h * 0.4);
+    const insetB = Math.min(this.insetBottom, h * 0.5);
     this.pcam.aspect = this.wcam.aspect = w / h;
-    if (inset > 0) this.pcam.setViewOffset(w, h + inset, 0, 0, w, h);
+    const shift = (insetB - inset) / 2;
+    if (shift !== 0) this.pcam.setViewOffset(w, h, 0, shift, w, h);
     else this.pcam.clearViewOffset();
     this.pcam.updateProjectionMatrix();
     this.wcam.updateProjectionMatrix();
     const [x0, y0, x1, y1] = this.bounds;
     const bw = x1 - x0 + 3.1;
     const bh = y1 - y0 + 2.6;
-    const vh = h - inset;
+    const vh = Math.max(1, h - inset - insetB);
     const a = w / vh;
     const hh = bw / a > bh ? bw / a / 2 : bh / 2;
     const perPx = (2 * hh) / vh;

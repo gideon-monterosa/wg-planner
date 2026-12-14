@@ -180,7 +180,7 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
   useEffect(() => {
     const bar = barRef.current;
     if (!bar || !ctrlReady) return;
-    const update = () => ctrlReady.setInsetTop(bar.offsetTop + bar.offsetHeight);
+    const update = () => ctrlReady.setInsets({ top: bar.offsetTop + bar.offsetHeight, bottom: 0 });
     update();
     const ro = new ResizeObserver(update);
     ro.observe(bar);
