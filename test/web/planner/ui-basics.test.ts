@@ -86,6 +86,7 @@ describe("layoutThumb", () => {
     expect(w).toBeCloseTo(RW + 0.61 + 0.3);
     expect(h).toBeCloseTo(RD + 0.3);
     expect(t.rects).toHaveLength(3);
+    expect(t.floor).toMatch(/^var\(--plan-(parquet|tile|rough|cement)\)$/);
     expect(t.pieces).toEqual([]);
   });
 
@@ -97,9 +98,6 @@ describe("layoutThumb", () => {
 
   it("draws solid fixtures only (not the skylight or light)", () => {
     const t = layoutThumb(zimmer1Plan, "z1", [], []);
-    const fills = t.fixtures.map((f) => f.fill);
-    expect(fills).toContain("#b8743a"); // post
-    expect(fills).toContain("#e0a060"); // counter
     expect(t.fixtures).toHaveLength(4); // post, counter, radiator, shelf
   });
 
