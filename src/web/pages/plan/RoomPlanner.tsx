@@ -1,6 +1,7 @@
 /**
- * The room planner (/plan/:roomId): the room in plan view, 3D or walk mode with a Furnish and a Room panel, ported
- * from the "Zimmer 1 planner" artifact. Lazy-loaded by the Plan routes (it pulls in three.js).
+ * The room planner (/plan/room/:roomId): the room in plan view, 3D or walk mode with the Furnish, Layouts, Check and
+ * Room tabs. Below 768 px the plan fills the page with the tabs in a bottom sheet over it; from 768 px they are a side
+ * panel. A selected piece's bar replaces the tabs. Lazy-loaded by the Plan routes (it pulls in three.js).
  *
  * The page fills its parent: give the parent a height (e.g. the viewport minus the app bars).
  */
@@ -9,21 +10,26 @@ import { useRooms } from "../../api.ts";
 import type { Floor, FloorPlan, FurnitureModel, Placement } from "../../../shared/plan.ts";
 import { useCreateFurniture, useFloors, useFurniture, useUpdateFurniture } from "../../planner/api.ts";
 import type { CatalogItem } from "../../planner/catalog.ts";
-import { buildRoomContext, carry, check, netFloorArea, type CheckResult } from "../../planner/geometry.ts";
+import { buildRoomContext, carry, check, SURFACE_WALL_KINDS, TOP_HOST_KINDS, type CheckResult } from "../../planner/geometry.ts";
 import { PlannerController, type PlannerMode, type ShowOptions } from "../../planner/scene/controller.ts";
-import { Btn } from "../../planner/ui/fields.tsx";
-import { CatalogSection, DoorsSection, FurnishTab, InRoomSection, LibrarySection } from "../../planner/ui/FurnishTab.tsx";
+import { BottomSheet } from "../../planner/ui/BottomSheet.tsx";
+import { Btn, Empty, IconBtn, Note, Segmented } from "../../planner/ui/fields.tsx";
+import { CatalogSection, FurnishTab, InRoomSection, LibrarySection } from "../../planner/ui/FurnishTab.tsx";
+import { hintSeen, markHintSeen } from "../../planner/ui/hints.ts";
 import { LayoutsSection } from "../../planner/ui/LayoutsSection.tsx";
+import { PieceBar } from "../../planner/ui/PieceBar.tsx";
 import { PieceEditor } from "../../planner/ui/PieceEditor.tsx";
 import { autoPlace, duplicate, fromCatalog, fromModel, lookOf, newModelInput } from "../../planner/ui/pieces.ts";
 import { RoomTab } from "../../planner/ui/RoomTab.tsx";
+import { tapStop, type SheetHeights, type SheetStop } from "../../planner/ui/sheet.ts";
 import { ShapeOverlay } from "../../planner/shape/ShapeOverlay.tsx";
 import { ShapePanel } from "../../planner/shape/ShapePanel.tsx";
 import { ShapeEditContext, useShapeEditor } from "../../planner/shape/useShapeEditor.ts";
 import { turn90 } from "../../planner/ui/units.ts";
 import { useLayoutEditor } from "../../planner/ui/useLayoutEditor.ts";
-import { CheckTab, ScoreChip, TabScore } from "../../planner/ui/CheckTab.tsx";
+import { CheckTab, TabScore } from "../../planner/ui/CheckTab.tsx";
 import { useDesignCheck } from "../../planner/ui/useDesignCheck.ts";
+import { useMediaQuery } from "../../planner/ui/useMediaQuery.ts";
 
 export interface RoomPlannerProps {
   /** The app room (`rooms.id`) to plan. */
@@ -73,18 +79,27 @@ function loadShow(): ShowOptions {
   }
 }
 
+/** One line each (they must fit 360 px). The modes' hints show once per browser, the other two every time. */
+const coarse = typeof window !== "undefined" && !!window.matchMedia?.("(pointer: coarse)").matches;
 const HINTS: Record<PlannerMode, string> = {
-  plan: "Tap a piece to select it, then drag it · dragging anywhere else pans the view",
-  orbit: "Drag to look around · tap a piece to select it, then drag it to move",
-  walk: "Left stick or WASD to walk · drag to look around",
+  plan: "Tap a piece to select it, then drag it",
+  orbit: "Drag to look around, tap a piece to select it",
+  walk: coarse ? "Use the stick to walk, drag to look around" : "WASD or the stick to walk, drag to look around",
 };
-const MODES: [PlannerMode, string][] = [
+const MEASURE_HINT = "Tap two points on the floor to measure";
+const MODES: readonly (readonly [PlannerMode, string])[] = [
   ["plan", "Plan"],
   ["orbit", "3D"],
   ["walk", "Walk"],
 ];
 
-type Tab = "furnish" | "check" | "room";
+type Tab = "furnish" | "layouts" | "check" | "room";
+const TABS: readonly (readonly [Tab, string])[] = [
+  ["furnish", "Furnish"],
+  ["layouts", "Layouts"],
+  ["check", "Check"],
+  ["room", "Room"],
+];
 
 interface PlannerProps {
   roomId: number;
@@ -112,8 +127,13 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
   const [show, setShowState] = useState<ShowOptions>(loadShow);
   const [measuring, setMeasuring] = useState(false);
   const [tab, setTab] = useState<Tab>("furnish");
-  const [sheetMin, setSheetMin] = useState(false);
-  const [hint, setHint] = useState<string | null>(HINTS.plan);
+  const wide = useMediaQuery("(min-width: 768px)");
+  const [stop, setStop] = useState<SheetStop>("peek");
+  const [sheet, setSheet] = useState<SheetHeights | null>(null);
+  /** The sheet's height at peek with the tabs in it. */
+  const [tabsPeek, setTabsPeek] = useState<number | null>(null);
+  const [hint, setHint] = useState<string | null>(() => (hintSeen("plan") ? null : HINTS.plan));
+  const [noWebGl, setNoWebGl] = useState(false);
   const [libError, setLibError] = useState<string | null>(null);
 
   const ctx = useMemo(() => buildRoomContext(plan, roomKey, doc.closedDoors), [plan, roomKey, doc.closedDoors]);
@@ -123,8 +143,7 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
     return m;
   }, [ctx, doc.placements]);
   const sel = selected ? doc.placements.find((p) => p.id === selected) : undefined;
-  const area = useMemo(() => netFloorArea(plan, roomKey), [plan, roomKey]);
-  // Design check: quick while its tab is open, lazier otherwise (it only feeds the score chip then).
+  // Design check: quick while its tab is open, lazier otherwise (it only feeds the tab's score then).
   const design = useDesignCheck(ctx, doc.placements, tab === "check" ? 250 : 1200);
 
   // Latest values for event handlers that outlive a render.
@@ -132,6 +151,12 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
   useLayoutEffect(() => {
     latest.current = { doc, ctx, sel, commit, undo: ed.undo, mode, shapeEditing: shape.editing };
   });
+
+  // The piece selected last: lamps and the like land on it, though its bar hides the Furnish tab while it is selected.
+  const lastSelected = useRef<string | null>(null);
+  useEffect(() => {
+    if (selected) lastSelected.current = selected;
+  }, [selected]);
 
   /* ---- scene ---- */
   const stageRef = useRef<HTMLDivElement>(null);
@@ -146,20 +171,13 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
     try {
       c = new PlannerController(el, { plan, roomKey, placements: latest.current.doc.placements, closedDoors: latest.current.doc.closedDoors, show: loadShow() });
     } catch {
-      setHint("3D isn't available in this browser (WebGL is off).");
+      setNoWebGl(true);
       return;
     }
     ctrl.current = c;
     setCtrlReady(c);
     const offs = [
-      c.on("select", (id) => {
-        setSelected(id);
-        if (id) {
-          setTab("furnish");
-          setSheetMin(false);
-          panelRef.current?.scrollTo({ top: 0 });
-        }
-      }),
+      c.on("select", setSelected),
       c.on("change", (placements) => {
         const L = latest.current;
         L.commit({ ...L.doc, placements });
@@ -176,16 +194,28 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
     // The controller lives as long as the page; plan/room changes go through setPlan below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  // The toolbar floats over the top of the canvas: fit the room below it (it wraps on narrow screens).
+  const onHeights = useCallback((h: SheetHeights) => {
+    setSheet(h);
+    if (!latest.current.sel && !latest.current.shapeEditing) setTabsPeek(h.peek);
+  }, []);
+  // Walking has no insets: there the canvas itself ends above the sheet, which keeps the joystick reachable.
+  const walkBottom = !wide && mode === "walk" ? (sheet?.peek ?? 0) : 0;
+  // Fit the room between the toolbar and the sheet. Full keeps half's inset, and the selected piece's taller bar keeps
+  // the tabs' inset: the room must not jump between tapping a piece and dragging it (the plan's margin absorbs it).
+  const insetBottom = wide || !sheet || mode === "walk" ? 0 : stop === "peek" ? (tabsPeek ?? sheet.peek) : sheet.half;
   useEffect(() => {
     const bar = barRef.current;
     if (!bar || !ctrlReady) return;
-    const update = () => ctrlReady.setInsetTop(bar.offsetTop + bar.offsetHeight);
+    const update = () => {
+      // Beside the side panel nothing covers the bottom but the home indicator.
+      const safe = wide ? parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--safe-bottom")) || 0 : 0;
+      ctrlReady.setInsets({ top: bar.offsetTop + bar.offsetHeight, bottom: insetBottom + safe });
+    };
     update();
     const ro = new ResizeObserver(update);
     ro.observe(bar);
     return () => ro.disconnect();
-  }, [ctrlReady]);
+  }, [ctrlReady, insetBottom, wide]);
   useEffect(() => ctrl.current?.setPlan(plan, roomKey), [plan, roomKey]);
   useEffect(() => ctrl.current?.setPlacements(doc.placements), [doc.placements]);
   useEffect(() => ctrl.current?.setClosedDoors(doc.closedDoors), [doc.closedDoors]);
@@ -202,23 +232,28 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
   // Shape editing: plan view, furniture dimmed and not selectable, the panel shows the editor.
   useEffect(() => {
     ctrl.current?.setShapeEditing(shape.editing);
+    panelRef.current?.scrollTo?.({ top: 0 });
     if (!shape.editing) return;
     setMode("plan");
     setMeasuring(false);
     setSelected(null);
-    setSheetMin(false);
-    setHint("Editing the shape: tap a wall, door, window or fixture, then drag its handles");
+    setStop("half");
+    setHint(null);
+    return () => setStop("peek");
   }, [shape.editing]);
   // Drop a selection whose piece is gone (undo, reload).
   useEffect(() => {
     if (selected && !doc.placements.some((p) => p.id === selected)) setSelected(null);
   }, [doc.placements, selected]);
 
+  // The panel shows something else: start at its top.
+  useEffect(() => panelRef.current?.scrollTo?.({ top: 0 }), [selected, tab]);
+
   /* ---- hint ---- */
-  const showHint = useCallback((text: string) => setHint(text), []);
+  useEffect(() => markHintSeen("plan"), []);
   useEffect(() => {
     if (!hint) return;
-    const t = setTimeout(() => setHint(null), window.innerWidth < 640 ? 3500 : 6500);
+    const t = setTimeout(() => setHint(null), 5000);
     return () => clearTimeout(t);
   }, [hint]);
 
@@ -241,10 +276,11 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
   const add = useCallback(
     (p: Placement, auto = true) => {
       const { doc: d, ctx: c, sel: s } = latest.current;
-      const placed = auto ? autoPlace(c, d.placements, p, s) : p;
+      const last = d.placements.find((q) => q.id === lastSelected.current && (TOP_HOST_KINDS.includes(q.kind) || SURFACE_WALL_KINDS.includes(q.kind)));
+      const placed = auto ? autoPlace(c, d.placements, p, s ?? last) : p;
       setPlacements([...d.placements, placed]);
       setSelected(placed.id);
-      panelRef.current?.scrollTo({ top: 0 });
+      setStop("peek"); // show where it landed
     },
     [setPlacements],
   );
@@ -254,6 +290,7 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
     if (!s) return;
     setPlacements(d.placements.filter((p) => p.id !== s.id));
     setSelected(null);
+    setStop("peek");
   }, [setPlacements]);
 
   const turn = useCallback(() => {
@@ -280,8 +317,6 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
       setLibError("Couldn't save to My furniture. Try again.");
     }
   };
-
-  const toggleStatus = (m: FurnitureModel) => updateModel.mutate({ id: m.id, status: m.status === "own" ? "considering" : "own" });
 
   /* ---- keyboard ---- */
   useEffect(() => {
@@ -320,21 +355,149 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
   /* ---- UI ---- */
   const chooseMode = (m: PlannerMode) => {
     setMode(m);
-    if (m === "walk") setMeasuring(false);
-    showHint(HINTS[m]);
+    if (m === "walk") {
+      setMeasuring(false);
+      setSelected(null);
+      setStop("peek");
+    }
+    setHint(hintSeen(m) ? null : HINTS[m]);
+    markHintSeen(m);
   };
   const toggleMeasure = () => {
     const on = ctrl.current?.toggleMeasure() ?? false;
-    showHint(on ? "Tap two points on the floor to measure" : HINTS[mode]);
+    setHint(on ? MEASURE_HINT : null);
+    if (on) setStop("peek");
   };
+  const openTab = (t: Tab) => {
+    setTab(t);
+    setStop((s) => (s === "peek" ? "half" : s));
+  };
+  const done = () => {
+    setSelected(null);
+    setStop("peek");
+  };
+  const result = sel && (checks.get(sel.id) ?? check(ctx, doc.placements, sel));
 
-  const chip = "rounded-[10px] bg-[var(--surface)] shadow-[0_1px_3px_#0002]";
-  const loadingLayouts = ed.loading;
+  const header = shape.editing ? (
+    null
+  ) : sel && result ? (
+    <PieceBar
+      piece={sel}
+      result={result}
+      onTurn={turn}
+      onDuplicate={() => add(duplicate(sel), false)}
+      onDelete={remove}
+      onDone={done}
+      onEdit={wide ? undefined : () => setStop(tapStop)}
+      editing={stop !== "peek"}
+    />
+  ) : (
+    <div role="tablist" aria-label="Panel" className="flex border-b border-[var(--line)] px-1">
+      {TABS.map(([t, label]) => (
+        <button
+          key={t}
+          type="button"
+          role="tab"
+          aria-selected={tab === t}
+          onClick={() => openTab(t)}
+          className={`flex min-h-11 flex-auto cursor-pointer items-center justify-center border-b-2 px-2 text-sm whitespace-nowrap hover:bg-[var(--line)]/40 focus-visible:-outline-offset-2 ${
+            tab === t ? "border-[var(--accent)] font-semibold text-[var(--accent)]" : "border-transparent text-[var(--muted)]"
+          }`}
+        >
+          {label}
+          {t === "check" && design && <TabScore items={design} />}
+        </button>
+      ))}
+    </div>
+  );
+
+  const body = shape.editing ? (
+    <div aria-label="Shape editor" role="group">
+      <ShapePanel editor={shape} roomKey={roomKey} />
+    </div>
+  ) : sel && result ? (
+    <div className="pt-3">
+      {libError && (
+        <p role="alert" className="mb-2 text-sm text-[var(--danger)]">
+          {libError}
+        </p>
+      )}
+      <PieceEditor
+        key={sel.id}
+        ctx={ctx}
+        placements={doc.placements}
+        piece={sel}
+        result={result}
+        models={furniture.data ?? []}
+        onApply={apply}
+        onSaveToLibrary={saveToLibrary}
+        savingToLibrary={createModel.isPending || updateModel.isPending}
+      />
+    </div>
+  ) : (
+    <div role="tabpanel" aria-label={TABS.find(([t]) => t === tab)![1]} className="pt-3">
+      {tab === "furnish" ? (
+        <FurnishTab>
+          {ed.loading ? (
+            <Note>Loading the layout…</Note>
+          ) : doc.placements.length === 0 ? (
+            <Empty>The room is empty. Place a piece: it lands on a free spot and you can drag it.</Empty>
+          ) : null}
+          <LibrarySection models={furniture.data} onPlace={(m: FurnitureModel) => add(fromModel(m))} />
+          <CatalogSection onAdd={(it: CatalogItem) => add(fromCatalog(it))} />
+          <InRoomSection
+            placements={doc.placements}
+            checks={checks}
+            onSelect={(id) => {
+              setSelected(id);
+              setStop("peek");
+            }}
+          />
+        </FurnishTab>
+      ) : tab === "layouts" ? (
+        <div className="pb-7">
+          {ed.layouts ? (
+            <LayoutsSection
+              roomId={roomId}
+              plan={plan}
+              roomKey={roomKey}
+              layouts={ed.layouts}
+              activeId={ed.active?.id}
+              placements={doc.placements}
+              closedDoors={doc.closedDoors}
+              flush={ed.flush}
+            />
+          ) : (
+            <Note>{ed.loading ? "Loading the layouts…" : "The layouts couldn't be loaded. Check your connection and reload."}</Note>
+          )}
+        </div>
+      ) : tab === "check" ? (
+        <CheckTab items={design} />
+      ) : (
+        <ShapeEditContext.Provider value={{ start: shape.start, editing: shape.editing }}>
+          <RoomTab
+            plan={plan}
+            roomKey={roomKey}
+            ctx={ctx}
+            closedDoors={doc.closedDoors}
+            onToggleDoor={toggleDoor}
+            show={show}
+            onShow={(s) => setShowState((o) => ({ ...o, ...s }))}
+            onClearMeasure={() => ctrl.current?.clearMeasure()}
+            editShape={editShape}
+            roomSettings={roomSettings}
+          />
+        </ShapeEditContext.Provider>
+      )}
+    </div>
+  );
 
   return (
-    <div className={`flex h-full min-h-0 flex-col overflow-hidden bg-[var(--bg)] min-[900px]:grid min-[900px]:grid-cols-[minmax(0,1fr)_360px] ${className}`}>
-      <div className="relative min-h-0 flex-1 overflow-hidden">
-        <div ref={stageRef} className="absolute inset-0" />
+    <div className={`h-full min-h-0 overflow-hidden bg-[var(--bg)] md:grid md:grid-rows-[minmax(0,1fr)] md:grid-cols-[minmax(0,1fr)_320px] min-[1100px]:grid-cols-[minmax(0,1fr)_360px] ${className}`}>
+      <div className="relative h-full min-h-0 overflow-hidden">
+        <h1 className="sr-only">{name}</h1>
+        <div ref={stageRef} className="absolute inset-x-0 top-0 isolate" style={{ bottom: walkBottom }} />
+        {noWebGl && <p role="alert" className="absolute inset-x-4 top-20 text-center text-sm text-[var(--muted)]">3D isn't available in this browser (WebGL is off).</p>}
         {shape.session && mode === "plan" && ctrlReady && (
           <ShapeOverlay
             ctrl={ctrlReady}
@@ -346,213 +509,93 @@ function Planner({ roomId, name, floor, plan: savedPlan, roomKey, roomSettings, 
             onDrag={(p) => shape.change(p, false)}
           />
         )}
-        <div ref={barRef} className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-wrap items-center gap-1.5 min-[640px]:gap-2">
-          {/* Phones: the app bar above already shows the room's name (and the area is in the Room tab). */}
-          <h1 className={`pointer-events-auto px-3 py-2 text-[13px] font-bold whitespace-nowrap max-[639px]:sr-only min-[900px]:text-[15px] ${chip}`}>
-            {name} <small className="font-normal text-[var(--muted)]">· {area.toFixed(1)} m²</small>
-          </h1>
-          <ScoreChip
-            items={design}
-            className={`pointer-events-auto max-[639px]:hidden ${chip}`}
-            onOpen={() => {
-              setTab("check");
-              setSheetMin(false);
-            }}
-          />
-          <div role="group" aria-label="View" className={`pointer-events-auto flex p-[3px] ${chip}`}>
-            {MODES.map(([m, label]) => (
-              <button
-                key={m}
-                type="button"
-                aria-pressed={mode === m}
-                onClick={() => chooseMode(m)}
-                className={`min-h-11 cursor-pointer rounded-lg px-2.5 text-sm min-[640px]:px-3 ${mode === m ? "bg-[var(--fg)] text-[var(--bg)]" : "text-[var(--fg)]"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+        <div ref={barRef} className="pointer-events-none absolute inset-x-2.5 top-2.5 flex h-11 items-center gap-1.5 *:pointer-events-auto">
+          {!shape.editing && <Segmented label="View" options={MODES} value={mode} onChange={chooseMode} className="shrink-0" />}
           {mode !== "walk" && !shape.editing && (
-            <button
-              type="button"
-              aria-pressed={measuring}
-              onClick={toggleMeasure}
-              className={`pointer-events-auto min-h-11 cursor-pointer px-3 text-sm ${chip} ${measuring ? "!bg-[#ffe600] text-[#151515]" : "text-[var(--fg)]"}`}
-            >
-              Measure
-            </button>
+            <ToolButton>
+              <IconBtn label="Measure" aria-pressed={measuring} variant={measuring ? "on" : "default"} onClick={toggleMeasure}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M3 16.5 16.5 3 21 7.5 7.5 21z" />
+                  <path d="m7 12.5 2 2M10 9.5l3 3M13 6.5l2 2" />
+                </svg>
+              </IconBtn>
+            </ToolButton>
           )}
-          <button
-            type="button"
-            onClick={ed.undo}
-            disabled={!ed.canUndo}
-            hidden={shape.editing}
-            title="Undo (Ctrl+Z)"
-            className={`pointer-events-auto inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-1 px-2.5 text-sm text-[var(--fg)] disabled:cursor-default disabled:opacity-40 min-[640px]:px-3 ${chip}`}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M9 14 4 9l5-5" />
-              <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
-            </svg>
-            <span className="max-[639px]:sr-only">Undo</span>
-          </button>
-          <SaveChip status={ed.status} className={`pointer-events-auto ${chip}`} />
+          {mode !== "walk" && (
+            <ToolButton>
+              <IconBtn label="Show whole room" onClick={() => ctrl.current?.fit()}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" />
+                </svg>
+              </IconBtn>
+            </ToolButton>
+          )}
+          {!shape.editing && (
+            <ToolButton>
+              <IconBtn label="Undo" title="Undo (Ctrl+Z)" onClick={ed.undo} disabled={!ed.canUndo}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M9 14 4 9l5-5" />
+                  <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+                </svg>
+              </IconBtn>
+            </ToolButton>
+          )}
+          <SaveStatus status={ed.status} />
         </div>
 
-        {ed.conflict && (
-          <div role="alert" className={`absolute inset-x-2.5 top-[68px] z-10 flex flex-wrap items-center gap-2 p-3 text-sm ${chip}`}>
-            <span className="flex-1">Someone else changed this layout while you were editing.</span>
+        {ed.conflict ? (
+          // Above the sheet, so it can be answered at every stop.
+          <div role="alert" className="absolute inset-x-2.5 top-[62px] z-30 flex flex-wrap items-center gap-2 rounded-lg border border-[var(--field-border)] bg-[var(--surface)] p-3 text-sm">
+            <span className="flex-1 basis-60">Someone else changed this layout while you were editing.</span>
             <Btn onClick={ed.reloadTheirs}>Reload theirs</Btn>
             <Btn variant="primary" onClick={ed.keepMine}>
               Keep mine (overwrite)
             </Btn>
           </div>
+        ) : (
+          <div aria-live="polite" className="pointer-events-none absolute inset-x-2.5 top-[62px] flex">
+            {hint && <p className="truncate rounded-lg border border-[var(--line)] bg-[var(--surface)] px-2.5 py-1 text-xs text-[var(--muted)]">{hint}</p>}
+          </div>
         )}
 
-        <div
-          aria-live="polite"
-          className={`pointer-events-none absolute bottom-3.5 left-1/2 max-w-[92%] -translate-x-1/2 px-3 py-1.5 text-center text-xs text-[var(--muted)] transition-opacity duration-500 motion-reduce:transition-none min-[640px]:text-[13px] ${chip} ${
-            hint ? "opacity-100" : "opacity-0"
-          } ${mode === "walk" ? "!left-auto right-2.5 max-w-[calc(100%-170px)] translate-x-0" : ""}`}
-        >
-          {hint}
-        </div>
+        {!wide && (
+          <BottomSheet label="Planner panel" stop={stop} onStop={setStop} onHeights={onHeights} header={header} bodyRef={panelRef}>
+            {body}
+          </BottomSheet>
+        )}
       </div>
 
-      <aside
-        aria-label="Planner panel"
-        className={`flex flex-col overflow-hidden border-t border-[var(--line)] bg-[var(--surface)] transition-[height] duration-200 motion-reduce:transition-none min-[900px]:h-auto min-[900px]:border-t-0 min-[900px]:border-l ${
-          sheetMin ? "h-[104px]" : "h-[46dvh]"
-        }`}
-      >
-        <button
-          type="button"
-          onClick={() => setSheetMin((v) => !v)}
-          aria-label={sheetMin ? "Expand panel" : "Collapse panel"}
-          aria-expanded={!sheetMin}
-          className="flex min-h-8 w-full cursor-pointer items-center justify-center min-[900px]:hidden"
-        >
-          <span className="h-[5px] w-11 rounded-full bg-[var(--field-border)]" />
-        </button>
-        {shape.editing ? (
-          <div className="min-h-0 flex-1 overflow-y-auto px-4" aria-label="Shape editor">
-            <ShapePanel editor={shape} roomKey={roomKey} />
+      {wide && (
+        <aside aria-label="Planner panel" className="flex min-h-0 flex-col border-l border-[var(--line)] bg-[var(--surface)]">
+          {header}
+          <div ref={panelRef} className="min-h-0 flex-1 overflow-y-auto px-4 pb-[env(safe-area-inset-bottom)]">
+            {body}
           </div>
-        ) : (
-        <>
-        <div role="tablist" aria-label="Panel" className="flex border-b border-[var(--line)]">
-          {(
-            [
-              ["furnish", "Furnish"],
-              ["check", "Check"],
-              ["room", "Room"],
-            ] as [Tab, string][]
-          ).map(([t, label]) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              aria-selected={tab === t}
-              onClick={() => {
-                setTab(t);
-                setSheetMin(false);
-              }}
-              className={`min-h-11 flex-1 cursor-pointer border-b-[3px] px-1 py-2.5 font-medium ${tab === t ? "border-[var(--fg)] text-[var(--fg)]" : "border-transparent text-[var(--muted)]"}`}
-            >
-              {label}
-              {t === "check" && design && <TabScore items={design} />}
-            </button>
-          ))}
-        </div>
-        <div ref={panelRef} className="min-h-0 flex-1 overflow-y-auto px-4 pt-3.5" role="tabpanel">
-          {tab === "furnish" ? (
-            <FurnishTab>
-              {sel ? (
-                <>
-                  <PieceEditor
-                    ctx={ctx}
-                    placements={doc.placements}
-                    piece={sel}
-                    result={checks.get(sel.id) ?? check(ctx, doc.placements, sel)}
-                    models={furniture.data ?? []}
-                    onApply={apply}
-                    onTurn={turn}
-                    onDuplicate={() => add(duplicate(sel), false)}
-                    onDelete={remove}
-                    onSaveToLibrary={saveToLibrary}
-                    savingToLibrary={createModel.isPending || updateModel.isPending}
-                  />
-                  {libError && (
-                    <p role="alert" className="text-[13px] text-[var(--danger)]">
-                      {libError}
-                    </p>
-                  )}
-                </>
-              ) : loadingLayouts ? (
-                <p className="my-1.5 text-[13px] text-[var(--muted)]">Loading the layout…</p>
-              ) : doc.placements.length === 0 ? (
-                <div className="mt-3 rounded-lg border border-dashed border-[var(--field-border)] p-3 text-[13px] text-[var(--muted)]">
-                  The room is empty. Tap <b>Place</b> on one of your pieces or pick a generic piece below; it lands on a free spot and you can drag it.
-                </div>
-              ) : (
-                <p className="my-1.5 text-[13px] text-[var(--muted)]">Tap a piece to select it.</p>
-              )}
-              <DoorsSection ctx={ctx} closedDoors={doc.closedDoors} onToggle={toggleDoor} />
-              <LibrarySection models={furniture.data} onPlace={(m) => add(fromModel(m))} onToggleStatus={toggleStatus} />
-              <CatalogSection onAdd={(it: CatalogItem) => add(fromCatalog(it))} />
-              <InRoomSection
-                placements={doc.placements}
-                checks={checks}
-                selected={selected}
-                onSelect={(id) => {
-                  setSelected(id);
-                  panelRef.current?.scrollTo({ top: 0 });
-                }}
-              />
-              {ed.layouts && (
-                <LayoutsSection
-                  roomId={roomId}
-                  plan={plan}
-                  roomKey={roomKey}
-                  layouts={ed.layouts}
-                  activeId={ed.active?.id}
-                  placements={doc.placements}
-                  closedDoors={doc.closedDoors}
-                  flush={ed.flush}
-                />
-              )}
-            </FurnishTab>
-          ) : tab === "check" ? (
-            <CheckTab items={design} />
-          ) : (
-            <ShapeEditContext.Provider value={{ start: shape.start, editing: shape.editing }}>
-              <RoomTab
-                plan={plan}
-                roomKey={roomKey}
-                show={show}
-                onShow={(s) => setShowState((o) => ({ ...o, ...s }))}
-                onClearMeasure={() => ctrl.current?.clearMeasure()}
-                onFit={() => ctrl.current?.fit()}
-                editShape={editShape}
-                roomSettings={roomSettings}
-              />
-            </ShapeEditContext.Provider>
-          )}
-        </div>
-        </>
-        )}
-      </aside>
+        </aside>
+      )}
     </div>
   );
 }
 
-function SaveChip({ status, className }: { status: ReturnType<typeof useLayoutEditor>["status"]; className: string }) {
-  const text =
-    status === "saving" ? "Saving…" : status === "pending" ? "Unsaved" : status === "saved" ? "Saved" : status === "conflict" ? "Conflict" : status === "error" ? "Not saved" : null;
+/** A solid backing, so a disabled (see-through) button stays readable over the plan. */
+function ToolButton({ children }: { children: ReactNode }) {
+  return <span className="inline-flex shrink-0 rounded-lg bg-[var(--surface)]">{children}</span>;
+}
+
+const STATUS_TEXT: Partial<Record<ReturnType<typeof useLayoutEditor>["status"], string>> = {
+  saving: "Saving…",
+  pending: "Unsaved",
+  saved: "Saved",
+  conflict: "Conflict",
+  error: "Not saved",
+};
+
+function SaveStatus({ status }: { status: ReturnType<typeof useLayoutEditor>["status"] }) {
+  const text = STATUS_TEXT[status];
   if (!text) return null;
   const color = status === "conflict" || status === "error" ? "text-[var(--danger)]" : "text-[var(--muted)]";
   return (
-    <span role="status" className={`px-2.5 py-1.5 text-xs ${color} ${className}`}>
+    <span role="status" className={`ml-auto min-w-0 truncate rounded bg-[var(--bg)]/80 px-1 text-xs ${color}`}>
       {text}
     </span>
   );

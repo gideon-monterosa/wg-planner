@@ -5,7 +5,7 @@ import type { Floor } from "../../../shared/plan.ts";
 import { conflictCurrent, useFloors, useSaveFloorPlan } from "../api.ts";
 import { relinkPlan } from "./relink.ts";
 
-const FIELD = "min-h-11 w-full rounded-lg border border-[var(--field-border)] bg-transparent px-2.5 py-1.5";
+const FIELD = "min-h-11 w-full min-w-0 rounded-lg border border-[var(--field-border)] bg-transparent px-2.5 py-1.5 text-base";
 const LABEL = "mb-1 block text-sm text-[var(--muted)]";
 
 /**

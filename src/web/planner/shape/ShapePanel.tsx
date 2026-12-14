@@ -1,11 +1,11 @@
 /**
- * The shape editor's panel (desktop side panel, phone bottom sheet): save / cancel / undo, the selection's numbers,
- * lists to pick rectangles, walls, openings and fixtures, "add" buttons and the ceiling.
+ * The shape editor's panel (side panel, or phone bottom sheet): a header that stays put with cancel / undo / save and
+ * whatever stands in the way of saving, then the selection's numbers, then folded lists to pick or add parts.
  * Numbers are centimetres; positions are relative to the room's north-west corner (x east, y south).
  */
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Ceiling, Fixture, FloorPlan, Opening, Rect, Wall } from "../../../shared/plan.ts";
-import { Btn, Check, ConfirmBtn, Field, H2, Note, inputCls } from "../ui/fields.tsx";
+import { Btn, Check, ConfirmBtn, Field, IconBtn, Note, inputCls } from "../ui/fields.tsx";
 import {
   addFixture, addOpening, addRect, addWall, deleteSelection, editedCeiling, nudgeSelection, openingFromRel, openingStartRel, setCeiling,
   setFixture, setOpening, setOwnCeiling, setRect, setWall, switchCeilingType,
@@ -22,6 +22,13 @@ const c1 = (m: number) => Math.round(m * 1000) / 10; // metres → cm with 1 dec
 export function ShapePanel({ editor, roomKey }: { editor: ShapeEditor; roomKey: string }) {
   const s = editor.session;
   const [warn, setWarn] = useState<string | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+
+  // A new selection shows its numbers: back to the top when it was picked from a list further down.
+  const selected = s?.sel;
+  useEffect(() => {
+    if (selected) scrollParent(root.current)?.scrollTo?.({ top: 0 });
+  }, [selected]);
 
   // Keyboard: undo, delete, arrow nudges (1 cm, Shift 10 cm).
   useEffect(() => {
@@ -75,51 +82,50 @@ export function ShapePanel({ editor, roomKey }: { editor: ShapeEditor; roomKey: 
   const pick = (x: { plan: FloorPlan; sel: ShapeSel }) => apply(x.plan, x.sel);
 
   return (
-    <div className="pb-7">
-      <div className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-1.5 border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2">
-        <h2 className="mr-auto text-base font-semibold">Edit shape</h2>
-        {/* One group, so a narrow panel wraps the buttons together under the heading instead of breaking "Save shape". */}
-        <div className="ml-auto flex gap-1.5 whitespace-nowrap">
-          <Btn onClick={editor.undo} disabled={!s.undo.length}>Undo</Btn>
+    <div ref={root} className="pb-7">
+      <div className="sticky top-0 z-10 -mx-4 border-b border-[var(--line)] bg-[var(--surface)] px-4 py-2">
+        <div className="flex items-center gap-1.5">
           <Btn onClick={() => (!editor.dirty || window.confirm("Discard your changes to the shape?")) && editor.cancel()}>Cancel</Btn>
+          <h2 className="min-w-0 flex-1 truncate text-center text-sm font-semibold">Edit shape</h2>
+          <IconBtn label="Undo" onClick={editor.undo} disabled={!s.undo.length}>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M9 14 4 9l5-5" />
+              <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+            </svg>
+          </IconBtn>
           <Btn variant="primary" onClick={() => void editor.submit()} disabled={s.saving || !editor.dirty}>
-            {s.saving ? "Saving…" : "Save shape"}
+            {s.saving ? "Saving…" : "Save"}
           </Btn>
         </div>
+        {s.conflict && (
+          <div role="alert" className="mt-2 text-sm">
+            <p className="mb-1.5">Someone else saved the floor plan meanwhile.</p>
+            <div className="flex gap-1.5">
+              <Btn className="flex-1" onClick={editor.reload}>Discard mine</Btn>
+              <Btn className="flex-1" variant="primary" onClick={editor.reapply}>Re-apply mine</Btn>
+            </div>
+          </div>
+        )}
+        {s.errors.length > 0 && (
+          <div role="alert" className="mt-2 max-h-24 overflow-y-auto text-sm text-[var(--danger)]">
+            <p className="font-medium">Can't save yet:</p>
+            <ul className="list-disc pl-5 break-words">
+              {s.errors.map((e) => (
+                <li key={e}>{e}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {warn && <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{warn}</p>}
       </div>
 
-      {s.conflict && (
-        <div role="alert" className="mt-3 rounded-lg border border-[var(--danger)] p-3 text-sm">
-          <p className="mb-2 font-medium">Someone else saved the floor meanwhile.</p>
-          <div className="flex flex-wrap gap-1.5">
-            <Btn onClick={editor.reload}>Reload (discard my changes)</Btn>
-            <Btn variant="primary" onClick={editor.reapply}>Re-apply my room's changes on top</Btn>
-          </div>
-        </div>
-      )}
-      {s.errors.length > 0 && (
-        <div role="alert" className="mt-3 rounded-lg border border-[var(--danger)] p-3 text-sm text-[var(--danger)]">
-          <p className="mb-1 font-medium">Can't save yet:</p>
-          <ul className="list-disc pl-5">
-            {s.errors.map((e) => (
-              <li key={e}>{e}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {s.notice && <p role="status" className="mt-3 rounded-lg bg-[var(--line)]/60 p-3 text-sm">{s.notice}</p>}
-      {warn && <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{warn}</p>}
+      {s.notice && <p role="status" className="mt-3 rounded-lg border border-[var(--line)] p-3 text-sm">{s.notice}</p>}
 
-      {!sel && (
-        <Note>
-          Tap a rectangle, wall, door, window or fixture in the plan, or pick it below. Drag the round handles; numbers are cm from the room's
-          north-west corner (x east, y south). Snaps to 1 cm and to walls within 5 cm.
-        </Note>
-      )}
+      {!sel && <Note>Tap a part in the plan, or pick it below. Drag its round handles or type its numbers.</Note>}
 
       {sel?.t === "rect" && room.rects[sel.i] && (
         <Box title={`Rectangle ${sel.i + 1}`} onClose={() => editor.select(null)}>
-          <RectFields rect={room.rects[sel.i]!} origin={origin} onChange={(r) => apply(setRect(plan, roomKey, sel.i, r))} />
+          <RectFields key={sel.i} rect={room.rects[sel.i]!} origin={origin} onChange={(r) => apply(setRect(plan, roomKey, sel.i, r))} />
           <div className="mt-2 flex flex-wrap gap-1.5">
             <ConfirmBtn disabled={room.rects.length <= 1} confirmLabel="Tap again to remove" onConfirm={() => apply(deleteSelection(plan, roomKey, sel), null)}>
               Remove rectangle
@@ -134,23 +140,25 @@ export function ShapePanel({ editor, roomKey }: { editor: ShapeEditor; roomKey: 
         if (!w) return null;
         return (
           <Box title={`Wall ${w.id}`} onClose={() => editor.select(null)}>
-            <RectFields rect={w.rect} origin={origin} onChange={(r) => apply(setWall(plan, w.id, { rect: r }))} />
-            <Select
-              label="Kind"
-              value={w.kind}
-              options={[
-                ["interior", "Interior (up to the ceiling)"],
-                ["eave", "Kneewall (eave)"],
-                ["gable", "Gable (up to the roof)"],
-              ]}
-              onChange={(v) => apply(setWall(plan, w.id, { kind: v as Wall["kind"] }))}
-            />
+            <RectFields key={w.id} rect={w.rect} origin={origin} onChange={(r) => apply(setWall(plan, w.id, { rect: r }))} />
+            <div className="mt-1.5">
+              <Select
+                label="Kind"
+                value={w.kind}
+                options={[
+                  ["interior", "Interior (up to the ceiling)"],
+                  ["eave", "Kneewall (eave)"],
+                  ["gable", "Gable (up to the roof)"],
+                ]}
+                onChange={(v) => apply(setWall(plan, w.id, { kind: v as Wall["kind"] }))}
+              />
+            </div>
             {w.openings.length > 0 && (
               <>
-                <p className="mt-2 text-xs text-[var(--muted)]">Openings</p>
+                <p className="mt-2 text-xs text-[var(--muted)]">Doors and windows</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {w.openings.map((o) => (
-                    <Btn key={o.id} onClick={() => editor.select({ t: "opening", wallId: w.id, id: o.id })}>
+                    <Btn key={o.id} className="max-w-full break-words" onClick={() => editor.select({ t: "opening", wallId: w.id, id: o.id })}>
                       {o.name ?? o.id}
                     </Btn>
                   ))}
@@ -164,7 +172,7 @@ export function ShapePanel({ editor, roomKey }: { editor: ShapeEditor; roomKey: 
                 Delete wall
               </ConfirmBtn>
             </div>
-            {w.openings.some((o) => o.kind === "door") && <Note>Deleting a wall removes its doors; layouts that marked them closed lose that mark.</Note>}
+            {w.openings.length > 0 && <Note>Deleting a wall also deletes its doors and windows.</Note>}
           </Box>
         );
       })()}
@@ -175,7 +183,7 @@ export function ShapePanel({ editor, roomKey }: { editor: ShapeEditor; roomKey: 
         if (!w || !o) return null;
         return (
           <Box title={o.kind === "door" ? "Door" : "Window"} onClose={() => editor.select(null)}>
-            <OpeningFields wall={w} o={o} origin={origin} onChange={(patch) => apply(setOpening(plan, w.id, o.id, patch))} />
+            <OpeningFields key={o.id} wall={w} o={o} origin={origin} onChange={(patch) => apply(setOpening(plan, w.id, o.id, patch))} />
             <div className="mt-2 flex flex-wrap gap-1.5">
               <Btn onClick={() => editor.select({ t: "wall", id: w.id })}>Select its wall</Btn>
               <ConfirmBtn confirmLabel="Tap again to delete" onConfirm={() => apply(deleteSelection(plan, roomKey, sel), null)}>
@@ -191,7 +199,7 @@ export function ShapePanel({ editor, roomKey }: { editor: ShapeEditor; roomKey: 
         if (!f) return null;
         return (
           <Box title={f.name} onClose={() => editor.select(null)}>
-            <FixtureFields f={f} origin={origin} onChange={(patch) => apply(setFixture(plan, f.id, patch))} />
+            <FixtureFields key={f.id} f={f} origin={origin} onChange={(patch) => apply(setFixture(plan, f.id, patch))} />
             <div className="mt-2 flex flex-wrap gap-1.5">
               <ConfirmBtn confirmLabel="Tap again to delete" onConfirm={() => apply(deleteSelection(plan, roomKey, sel), null)}>
                 Delete fixture
@@ -201,48 +209,88 @@ export function ShapePanel({ editor, roomKey }: { editor: ShapeEditor; roomKey: 
         );
       })()}
 
-      <H2>Rectangles</H2>
-      <div className="flex flex-wrap gap-1.5">
-        {room.rects.map((r, i) => (
-          <Btn key={i} variant={sel?.t === "rect" && sel.i === i ? "on" : "default"} onClick={() => editor.select({ t: "rect", i })}>
-            {i + 1}: {c1(r[2] - r[0])} × {c1(r[3] - r[1])}
-          </Btn>
-        ))}
-        <Btn onClick={() => pick(addRect(plan, roomKey))}>+ Niche / alcove</Btn>
-      </div>
+      <div className="mt-3 border-t border-[var(--line)]">
+        <Fold title="Rectangles" count={room.rects.length}>
+          <div className="flex flex-wrap gap-1.5">
+            {room.rects.map((r, i) => (
+              <Pick key={i} on={sel?.t === "rect" && sel.i === i} onClick={() => editor.select({ t: "rect", i })}>
+                {i + 1}: {c1(r[2] - r[0])} × {c1(r[3] - r[1])}
+              </Pick>
+            ))}
+            <Btn onClick={() => pick(addRect(plan, roomKey))}>+ Niche / alcove</Btn>
+          </div>
+        </Fold>
 
-      <H2>Walls</H2>
-      <div className="flex flex-wrap gap-1.5">
-        {walls.map((w) => (
-          <Btn key={w.id} variant={sel?.t === "wall" && sel.id === w.id ? "on" : "default"} onClick={() => editor.select({ t: "wall", id: w.id })}>
-            {w.id}
-            {w.openings.length ? ` (${w.openings.length})` : ""}
-          </Btn>
-        ))}
-        <Btn onClick={() => pick(addWall(plan, roomKey))}>+ Wall</Btn>
-      </div>
+        <Fold title="Walls, doors and windows" count={walls.length}>
+          <div className="flex flex-wrap gap-1.5">
+            {walls.map((w) => (
+              <Pick key={w.id} on={sel?.t === "wall" && sel.id === w.id} onClick={() => editor.select({ t: "wall", id: w.id })}>
+                {w.id}
+                {w.openings.length ? ` (${w.openings.length})` : ""}
+              </Pick>
+            ))}
+            <Btn onClick={() => pick(addWall(plan, roomKey))}>+ Wall</Btn>
+          </div>
+          <Note>In brackets: how many doors and windows a wall has. Pick a wall to see them or add one.</Note>
+        </Fold>
 
-      <H2>Fixtures</H2>
-      <div className="flex flex-wrap gap-1.5">
-        {fixtures.map((f) => (
-          <Btn key={f.id} variant={sel?.t === "fixture" && sel.id === f.id ? "on" : "default"} onClick={() => editor.select({ t: "fixture", id: f.id })}>
-            {f.name}
-          </Btn>
-        ))}
-      </div>
-      <AddFixture onAdd={(k) => pick(addFixture(plan, roomKey, k))} />
+        <Fold title="Fixtures" count={fixtures.length}>
+          <div className="flex flex-wrap gap-1.5">
+            {fixtures.map((f) => (
+              <Pick key={f.id} on={sel?.t === "fixture" && sel.id === f.id} onClick={() => editor.select({ t: "fixture", id: f.id })}>
+                {f.name}
+              </Pick>
+            ))}
+          </div>
+          <AddFixture onAdd={(k) => pick(addFixture(plan, roomKey, k))} />
+        </Fold>
 
-      <CeilingSection plan={plan} roomKey={roomKey} origin={origin} onChange={(p) => apply(p)} />
+        <Fold title="Ceiling">
+          <CeilingSection plan={plan} roomKey={roomKey} origin={origin} onChange={(p) => apply(p)} />
+        </Fold>
+      </div>
     </div>
+  );
+}
+
+/** The nearest ancestor that scrolls (the side panel or the sheet). */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let p = el?.parentElement ?? null; p; p = p.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(p).overflowY)) return p;
+  }
+  return null;
+}
+
+/** A folded part of the panel; closed at first, so the sheet shows all of them at a glance. */
+function Fold({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
+  return (
+    <details className="group border-b border-[var(--line)]">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">{title}</span>
+        {count != null && <span className="font-normal tabular-nums text-[var(--muted)]">{count}</span>}
+        <span aria-hidden="true" className="text-[var(--muted)] transition-transform group-open:rotate-90 motion-reduce:transition-none">›</span>
+      </summary>
+      <div className="pt-1 pb-3">{children}</div>
+    </details>
+  );
+}
+
+function Pick({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <Btn variant={on ? "on" : "default"} aria-pressed={on} onClick={onClick} className="max-w-full break-words">
+      {children}
+    </Btn>
   );
 }
 
 function Box({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
-    <section className="mt-3 rounded-lg border border-[var(--field-border)] p-3" aria-label={title}>
-      <div className="mb-1 flex items-center gap-2">
-        <h3 className="mr-auto font-semibold">{title}</h3>
-        <button type="button" onClick={onClose} className="min-h-11 min-w-11 cursor-pointer text-[var(--muted)]" aria-label="Clear selection">
+    <section className="pt-1" aria-label={title}>
+      <div className="flex items-center gap-2">
+        <h3 className="min-w-0 flex-1 text-sm font-semibold break-words">
+          {title} <span className="font-normal text-[var(--muted)]">in cm</span>
+        </h3>
+        <button type="button" onClick={onClose} className="-mr-2 min-h-11 min-w-11 cursor-pointer rounded-lg text-[var(--muted)] hover:bg-[var(--line)]/40" aria-label="Clear selection">
           ✕
         </button>
       </div>
@@ -251,14 +299,15 @@ function Box({ title, onClose, children }: { title: string; onClose: () => void;
   );
 }
 
-function Row({ children }: { children: ReactNode }) {
-  return <div className="mt-1.5 flex gap-1.5">{children}</div>;
+/** Fields side by side; two rows of three fit above the fold of a half-open sheet. */
+function Row({ children, cols = 2 }: { children: ReactNode; cols?: 2 | 3 }) {
+  return <div className={`mt-1.5 grid items-end gap-1.5 first:mt-0 ${cols === 3 ? "grid-cols-3" : "grid-cols-2"}`}>{children}</div>;
 }
 
 function Select({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void }) {
   const id = useId();
   return (
-    <label htmlFor={id} className="mt-1.5 flex min-w-0 flex-1 flex-col gap-1 text-xs text-[var(--muted)]">
+    <label htmlFor={id} className="flex min-w-0 flex-col gap-1 text-xs text-[var(--muted)]">
       {label}
       <select id={id} className={inputCls} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map(([v, l]) => (
@@ -290,17 +339,15 @@ function RectFields({ rect, origin, onChange }: { rect: Rect; origin: readonly [
   };
   return (
     <>
-      <Row>
-        <Field label="West edge (x0, cm)" value={c1(x0 - origin[0])} onCommit={(v) => set(0, v)} />
-        <Field label="East edge (x1, cm)" value={c1(x1 - origin[0])} onCommit={(v) => set(2, v)} />
+      <Row cols={3}>
+        <Field label="West edge" value={c1(x0 - origin[0])} onCommit={(v) => set(0, v)} />
+        <Field label="East edge" value={c1(x1 - origin[0])} onCommit={(v) => set(2, v)} />
+        <Field label="Width" value={c1(x1 - x0)} onCommit={(v) => setSize(0, v)} />
       </Row>
-      <Row>
-        <Field label="North edge (y0, cm)" value={c1(y0 - origin[1])} onCommit={(v) => set(1, v)} />
-        <Field label="South edge (y1, cm)" value={c1(y1 - origin[1])} onCommit={(v) => set(3, v)} />
-      </Row>
-      <Row>
-        <Field label="Width (cm)" value={c1(x1 - x0)} onCommit={(v) => setSize(0, v)} />
-        <Field label="Depth (cm)" value={c1(y1 - y0)} onCommit={(v) => setSize(1, v)} />
+      <Row cols={3}>
+        <Field label="North edge" value={c1(y0 - origin[1])} onCommit={(v) => set(1, v)} />
+        <Field label="South edge" value={c1(y1 - origin[1])} onCommit={(v) => set(3, v)} />
+        <Field label="Depth" value={c1(y1 - y0)} onCommit={(v) => setSize(1, v)} />
       </Row>
     </>
   );
@@ -314,10 +361,9 @@ function OpeningFields({ wall, o, origin, onChange }: { wall: Wall; o: Opening; 
   const [minusName, plusName] = ax ? ["north", "south"] : ["west", "east"];
   return (
     <>
-      <Field label="Name" type="text" value={o.name ?? ""} maxLength={60} onCommit={(v) => onChange({ name: v.trim() || undefined })} />
-      <Row>
+      <Row cols={o.kind === "door" ? 3 : 2}>
         <Field
-          label={`Start (${ax ? "x" : "y"}, cm)`}
+          label={`From ${ax ? "west" : "north"}`}
           value={openingStartRel(wall, o.from, origin)}
           onCommit={(v) => {
             const n = num(v);
@@ -325,7 +371,7 @@ function OpeningFields({ wall, o, origin, onChange }: { wall: Wall; o: Opening; 
           }}
         />
         <Field
-          label="Width (cm)"
+          label="Width"
           value={c1(width)}
           onCommit={(v) => {
             const n = num(v);
@@ -334,22 +380,22 @@ function OpeningFields({ wall, o, origin, onChange }: { wall: Wall; o: Opening; 
             onChange(openingFromRel(wall, openingStartRel(wall, o.from, origin), w, origin));
           }}
         />
+        {o.kind === "door" ? (
+          <Field label="Height" value={c1(o.height)} onCommit={(v) => { const n = num(v); if (n != null && n > 0) onChange({ height: mm(n / 100) }); }} />
+        ) : (
+          <>
+            <Field label="Sill" value={c1(o.sill)} onCommit={(v) => { const n = num(v); if (n != null && n >= 0) onChange({ sill: mm(n / 100) }); }} />
+            <Field label="Top" value={c1(o.top)} onCommit={(v) => { const n = num(v); if (n != null && n > 0) onChange({ top: mm(n / 100) }); }} />
+          </>
+        )}
       </Row>
-      {o.kind === "door" ? (
-        <>
-          <Row>
-            <Field label="Height (cm)" value={c1(o.height)} onCommit={(v) => { const n = num(v); if (n != null && n > 0) onChange({ height: mm(n / 100) }); }} />
-          </Row>
+      {o.kind === "door" && (
+        <Row>
           <Select label="Hinge" value={o.hinge} options={[["start", `${cap(startName)} side`], ["end", `${cap(endName)} side`]]} onChange={(v) => onChange({ hinge: v as "start" | "end" })} />
           <Select label="Opens towards" value={String(o.swing)} options={[["-1", cap(minusName)], ["1", cap(plusName)]]} onChange={(v) => onChange({ swing: v === "1" ? 1 : -1 })} />
-          <Note>The swing arc shows in the plan.</Note>
-        </>
-      ) : (
-        <Row>
-          <Field label="Sill (cm)" value={c1(o.sill)} onCommit={(v) => { const n = num(v); if (n != null && n >= 0) onChange({ sill: mm(n / 100) }); }} />
-          <Field label="Top (cm)" value={c1(o.top)} onCommit={(v) => { const n = num(v); if (n != null && n > 0) onChange({ top: mm(n / 100) }); }} />
         </Row>
       )}
+      <Field className="mt-1.5" label="Name" type="text" value={o.name ?? ""} maxLength={60} onCommit={(v) => onChange({ name: v.trim() || undefined })} />
     </>
   );
 }
@@ -366,22 +412,22 @@ function FixtureFields({ f, origin, onChange }: { f: Fixture; origin: readonly [
   const color = typeof f.params.color === "string" && /^#[0-9a-fA-F]{6}$/.test(f.params.color) ? f.params.color : "#cfc6b5";
   return (
     <>
+      <RectFields rect={f.rect} origin={origin} onChange={(rect) => onChange({ rect })} />
+      <Row>
+        <Field label="Bottom, above the floor" value={c1(f.z0)} onCommit={z("z0")} />
+        <Field label="Top, above the floor" value={c1(f.z1)} onCommit={z("z1")} />
+      </Row>
+      {f.z1 <= f.z0 && <p className="mt-1 text-xs text-[var(--danger)]">The top must be above the bottom.</p>}
       <Row>
         <Select label="Kind" value={f.kind} options={Object.entries(FIXTURE_LABEL) as [string, string][]} onChange={(v) => onChange({ kind: v as FixtureKind })} />
         <Field label="Name" type="text" value={f.name} maxLength={60} onCommit={(v) => v.trim() && onChange({ name: v.trim() })} />
       </Row>
-      <RectFields rect={f.rect} origin={origin} onChange={(rect) => onChange({ rect })} />
-      <Row>
-        <Field label="From height (z0, cm)" value={c1(f.z0)} onCommit={z("z0")} />
-        <Field label="To height (z1, cm)" value={c1(f.z1)} onCommit={z("z1")} />
-      </Row>
-      {f.z1 <= f.z0 && <p className="mt-1 text-xs text-[var(--danger)]">z1 must be above z0.</p>}
       <Check label="Solid (furniture can't overlap it)" checked={f.solid} onChange={(v) => onChange({ solid: v })} />
       <Check label="Surface (things can stand on top)" checked={f.surface} onChange={(v) => onChange({ surface: v })} />
       {curtain && (
         <Row>
           <Select label="Curtain" value={state} options={[["closed", "Closed"], ["open", "Open"]]} onChange={(v) => onChange({ params: { ...f.params, state: v } })} />
-          <label className="mt-1.5 flex flex-col gap-1 text-xs text-[var(--muted)]">
+          <label className="flex flex-col gap-1 text-xs text-[var(--muted)]">
             Colour
             <input type="color" className="h-11 w-16 cursor-pointer rounded-lg border border-[var(--field-border)] bg-transparent" value={color} onChange={(e) => onChange({ params: { ...f.params, color: e.target.value } })} />
           </label>
@@ -424,9 +470,8 @@ function CeilingSection({ plan, roomKey, origin, onChange }: { plan: FloorPlan; 
   };
   return (
     <>
-      <H2>Ceiling</H2>
       <Check label="This room has its own ceiling" checked={own} onChange={(v) => onChange(setOwnCeiling(plan, roomKey, v))} />
-      <Note>{own ? "Changes apply to this room only." : "This is the floor's ceiling: changes apply to every room that has no own ceiling."}</Note>
+      <Note>{own ? "Changes apply to this room only." : "Changes apply to every room without its own ceiling."}</Note>
       <Select label="Type" value={c.type} options={[["gable", "Pitched roof (gable)"], ["flat", "Flat"]]} onChange={(v) => set(switchCeilingType(c, v as Ceiling["type"], plan.ceiling))} />
       {c.type === "flat" ? (
         <Row>
@@ -443,10 +488,10 @@ function CeilingSection({ plan, roomKey, origin, onChange }: { plan: FloorPlan; 
             <Field label="South kneewall (cm)" value={c1(c.southKneewallH)} onCommit={h("southKneewallH")} />
           </Row>
           <Row>
-            <Field label="North eave (y, cm)" value={c1(c.northEaveY - origin[1])} onCommit={y("northEaveY")} />
-            <Field label="South eave (y, cm)" value={c1(c.southEaveY - origin[1])} onCommit={y("southEaveY")} />
+            <Field label="North eave at (cm)" value={c1(c.northEaveY - origin[1])} onCommit={y("northEaveY")} />
+            <Field label="South eave at (cm)" value={c1(c.southEaveY - origin[1])} onCommit={y("southEaveY")} />
           </Row>
-          <Note>Dashed lines in the plan show where the ceiling is 1.50, 2.00 and 2.20 m high.</Note>
+          <Note>The dashed lines in the plan are where the ceiling is 1.50, 2.00 and 2.20 m high.</Note>
         </>
       )}
     </>

@@ -56,5 +56,5 @@ it("explains how floors get added when there are none", async () => {
   api([]);
   renderAt("/plan", <FloorOverview />);
   expect(await screen.findByText("No floor plans yet.")).toBeInTheDocument();
-  expect(screen.getByText("edit-floorplan")).toBeInTheDocument();
+  expect(document.body).not.toHaveTextContent(/agent|skill/);
 });

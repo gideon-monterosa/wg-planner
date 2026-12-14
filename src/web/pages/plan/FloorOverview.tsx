@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { Link } from "wouter";
 import { usePeople, useRooms } from "../../api.ts";
 import type { PlanRoom } from "../../../shared/plan.ts";
@@ -11,8 +11,8 @@ const CARD = "rounded-lg border border-[var(--line)] bg-[var(--surface)]";
 
 function FurnitureLink() {
   return (
-    <Link href="/plan/furniture" className="inline-flex min-h-11 items-center gap-1 px-2 text-sm text-[var(--accent)] underline">
-      My furniture
+    <Link href="/plan/furniture" className="inline-flex min-h-11 items-center px-2 text-sm text-[var(--accent)] hover:underline">
+      My furniture <span aria-hidden="true" className="ml-1">→</span>
     </Link>
   );
 }
@@ -38,8 +38,8 @@ export default function FloorOverview() {
   const offPlan = rooms.data.filter((r) => r.floorId == null).sort((a, b) => a.sort - b.sort || a.id - b.id);
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center gap-2">
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 md:-mt-2">
         <h1 className="text-xl font-semibold">Plan</h1>
         <div className="ml-auto"><FurnitureLink /></div>
       </div>
@@ -47,10 +47,7 @@ export default function FloorOverview() {
       {!floor ? (
         <div className={`${CARD} p-4 text-[var(--muted)]`}>
           <p className="mb-2 font-medium text-[var(--fg)]">No floor plans yet.</p>
-          <p>
-            Floors are drawn by an agent with the <code className="whitespace-nowrap">edit-floorplan</code> skill. Once a floor is saved, its rooms
-            show up here and you can furnish them.
-          </p>
+          <p className="text-sm">Floor plans are added from the computer. Once there is one, its rooms show up here and you can furnish them.</p>
         </div>
       ) : (
         <>
@@ -72,41 +69,50 @@ export default function FloorOverview() {
               ))}
             </div>
           )}
-          <section aria-label={floor.name} className={`${CARD} p-2 md:p-4`}>
-            {list.length === 1 && <h2 className="mb-2 px-1 text-sm font-semibold text-[var(--muted)]">{floor.name}</h2>}
-            <FloorPlanSvg plan={floor.plan} labels={labels} />
-            <p className="mt-2 px-1 text-xs text-[var(--muted)]">Tap a room to furnish it.</p>
-          </section>
+          {/* From 768px the room list sits beside the plan, so both are on screen at once. */}
+          <div className="space-y-4 md:grid md:grid-cols-[minmax(0,1fr)_15rem] md:items-start md:gap-4 md:space-y-0 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            <section
+              aria-label={floor.name}
+              className={`${CARD} p-2 md:p-3`}
+              style={{ "--plan-chrome": list.length > 1 ? "16rem" : "12.5rem" } as CSSProperties}
+            >
+              <div className="mb-2 flex items-baseline justify-between gap-2 px-1">
+                {list.length === 1 && <h2 className="min-w-0 text-sm font-semibold break-words">{floor.name}</h2>}
+                <p className="shrink-0 text-xs text-[var(--muted)]">Tap a room to furnish it</p>
+              </div>
+              <FloorPlanSvg plan={floor.plan} labels={labels} />
+            </section>
 
-          <section aria-labelledby="plan-rooms">
-            <h2 id="plan-rooms" className="mb-2 text-base font-semibold">Rooms on {floor.name}</h2>
-            <ul className={`${CARD} divide-y divide-[var(--line)]`}>
-              {floor.plan.rooms.map((r) => {
-                const { name, owner } = labels(r);
-                const body = (
-                  <>
-                    <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
-                    {owner && <span className="text-sm text-[var(--muted)]">{owner}</span>}
-                    <span className="w-20 shrink-0 text-right text-sm tabular-nums text-[var(--muted)]">
-                      {formatArea(roomArea(floor.plan, r.key))}
-                    </span>
-                  </>
-                );
-                return (
-                  <li key={r.key}>
-                    {r.roomId == null ? (
-                      <div className="flex min-h-12 items-center gap-3 px-3 text-[var(--muted)]">{body}</div>
-                    ) : (
-                      <Link href={`/plan/room/${r.roomId}`} className="flex min-h-12 items-center gap-3 px-3 hover:bg-[var(--line)]/40">
-                        {body}
-                        <span aria-hidden="true" className="text-[var(--muted)]">›</span>
-                      </Link>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+            <section aria-labelledby="plan-rooms">
+              <h2 id="plan-rooms" className="mb-2 text-base font-semibold">Rooms on {floor.name}</h2>
+              <ul className={`${CARD} divide-y divide-[var(--line)]`}>
+                {floor.plan.rooms.map((r) => {
+                  const { name, owner } = labels(r);
+                  const body = (
+                    <>
+                      <span className="min-w-0 flex-1 font-medium break-words">{name}</span>
+                      {owner && <span className="text-sm text-[var(--muted)]">{owner}</span>}
+                      <span className="w-16 shrink-0 text-right whitespace-nowrap text-sm tabular-nums text-[var(--muted)]">
+                        {formatArea(roomArea(floor.plan, r.key))}
+                      </span>
+                    </>
+                  );
+                  return (
+                    <li key={r.key}>
+                      {r.roomId == null ? (
+                        <div className="flex min-h-12 items-center gap-2 px-3 py-1.5 text-[var(--muted)]">{body}</div>
+                      ) : (
+                        <Link href={`/plan/room/${r.roomId}`} className="flex min-h-12 items-center gap-2 px-3 py-1.5 hover:bg-[var(--line)]/40">
+                          {body}
+                          <span aria-hidden="true" className="text-[var(--muted)]">›</span>
+                        </Link>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </div>
         </>
       )}
 
@@ -120,8 +126,8 @@ export default function FloorOverview() {
           )}
           <ul className={`${CARD} divide-y divide-[var(--line)]`}>
             {offPlan.map((r) => (
-              <li key={r.id} className="flex min-h-12 items-center gap-3 px-3">
-                <span className="min-w-0 flex-1 truncate">{r.name}</span>
+              <li key={r.id} className="flex min-h-12 items-center gap-2 px-3 py-1.5">
+                <span className="min-w-0 flex-1 break-words">{r.name}</span>
                 <span className="text-sm text-[var(--muted)]">{personName(r.personId)}</span>
               </li>
             ))}

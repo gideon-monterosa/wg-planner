@@ -53,6 +53,17 @@ export function statusLines(ctx: RoomContext, p: Placement, r: CheckResult): Sta
   return out;
 }
 
+/** The most important finding in two or three words, for the selected piece's bar. */
+export function shortStatus(r: CheckResult): StatusLine {
+  if (r.wall) return { level: "bad", text: "Hits a wall or fixture" };
+  if (r.tall) return { level: "bad", text: "Too tall here" };
+  if (r.doors.length) return { level: "mid", text: "Blocks a door" };
+  if (r.overlap.length) return { level: "mid", text: "Overlaps" };
+  if (r.float) return { level: "mid", text: "Needs a wall" };
+  if (r.clothes) return { level: "mid", text: "Clothes touch a wall" };
+  return { level: "ok", text: "Fits" };
+}
+
 /** One crail end in words: "straight into the wall (3 cm extension)", "arm back to the post (25 cm)", "foot on the floor". */
 export function railEndText(e: RailEnd): string {
   const nm = (x: string | null) => (x === "wall" || !x ? "the wall" : `the ${x}`);

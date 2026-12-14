@@ -31,20 +31,29 @@ it("lists My furniture with size, owner, price and shop link, owned pieces first
   await screen.findByText("Teddy sofa");
   expect(screen.getAllByRole("listitem").map((li) => within(li).getByText(/sofa$|wardrobe$/).textContent)).toEqual(["Pipe wardrobe", "Teddy sofa"]);
   const sofa = row("Teddy sofa");
-  expect(sofa).toHaveTextContent("sofa · 210 × 95 × 80 cm · Gideon");
+  expect(sofa).toHaveTextContent("Sofa · 210 × 95 × 80 cm · Gideon");
   expect(sofa).toHaveTextContent("CHF 899.–");
   expect(within(sofa).getByRole("link", { name: "Shop" })).toHaveAttribute("href", "https://shop.example/sofa");
   expect(row("Pipe wardrobe")).toHaveTextContent("Shared");
-  expect(screen.getByText("add-furniture")).toBeInTheDocument();
+  expect(row("Pipe wardrobe")).toHaveTextContent("Pipe wardrobe · 160 × 50 × 270 cm");
+});
+
+it("names kinds in words and doesn't cut long names off", async () => {
+  const name = "Louis Poulsen Nessino table lamp in transparent orange, the small one";
+  stubApi({ "GET /api/furniture": [{ ...SOFA, kind: "tlamp", name }], "GET /api/people": PEOPLE });
+  renderAt("/plan/furniture", <FurnitureManager />);
+  expect(await screen.findByText(name)).not.toHaveClass("truncate");
+  expect(row(name)).toHaveTextContent("Table lamp · ");
+  expect(document.body).not.toHaveTextContent(/tlamp|agent|skill/);
 });
 
 it("toggles the status", async () => {
   const calls = setup({ "PATCH /api/furniture/1": (b) => ({ body: { ...SOFA, ...(b as object) } }) });
   renderAt("/plan/furniture", <FurnitureManager />);
   await screen.findByText("Teddy sofa");
-  const group = within(row("Teddy sofa")).getByRole("radiogroup", { name: "Status of Teddy sofa" });
-  expect(within(group).getByRole("radio", { name: "Considering" })).toHaveAttribute("aria-checked", "true");
-  fireEvent.click(within(group).getByRole("radio", { name: "Own" }));
+  const group = within(row("Teddy sofa")).getByRole("group", { name: "Status of Teddy sofa" });
+  expect(within(group).getByRole("button", { name: "Considering" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(within(group).getByRole("button", { name: "Own" }));
   await waitFor(() => expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ status: "own" }));
 });
 

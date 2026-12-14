@@ -4,10 +4,10 @@ import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type Rea
 type BtnVariant = "default" | "primary" | "danger" | "on";
 
 const VARIANT: Record<BtnVariant, string> = {
-  default: "border-[var(--field-border)] bg-transparent text-[var(--fg)] hover:bg-[var(--line)]/50",
-  primary: "border-[var(--fg)] bg-[var(--fg)] text-[var(--bg)]",
-  danger: "border-[var(--field-border)] bg-transparent text-[var(--danger)] hover:bg-[var(--line)]/50",
-  on: "border-[var(--fg)] bg-[var(--fg)] text-[var(--bg)]",
+  default: "border-[var(--field-border)] bg-transparent text-[var(--fg)] hover:bg-[var(--line)]/40",
+  primary: "border-[var(--accent-fill)] bg-[var(--accent-fill)] font-medium text-white",
+  danger: "border-[var(--field-border)] bg-transparent text-[var(--danger)] hover:bg-[var(--line)]/40",
+  on: "border-[var(--accent-fill)] bg-[var(--accent-fill)] text-white",
 };
 
 export function Btn({ variant = "default", className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant }) {
@@ -17,6 +17,30 @@ export function Btn({ variant = "default", className = "", ...rest }: ButtonHTML
       {...rest}
       className={`min-h-11 cursor-pointer rounded-lg border px-3 text-sm disabled:cursor-default disabled:opacity-40 ${VARIANT[variant]} ${className}`}
     />
+  );
+}
+
+/** A square 44 px button holding an icon; `label` names it for screen readers and the tooltip. */
+export function IconBtn({ label, variant = "default", className = "", ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; variant?: BtnVariant }) {
+  return <Btn variant={variant} aria-label={label} title={label} {...rest} className={`inline-flex min-w-11 items-center justify-center !px-2 ${className}`} />;
+}
+
+/** One choice out of a few, like the Own / Considering switch on the My furniture page. */
+export function Segmented<T extends string>({ label, options, value, onChange, className = "" }: { label: string; options: readonly (readonly [T, ReactNode])[]; value: T; onChange: (v: T) => void; className?: string }) {
+  return (
+    <div role="group" aria-label={label} className={`inline-flex overflow-hidden rounded-lg border border-[var(--field-border)] bg-[var(--surface)] ${className}`}>
+      {options.map(([v, text]) => (
+        <button
+          key={v}
+          type="button"
+          aria-pressed={value === v}
+          onClick={() => onChange(v)}
+          className={`min-h-11 flex-1 cursor-pointer px-3 text-sm whitespace-nowrap focus-visible:-outline-offset-2 ${value === v ? "bg-[var(--accent-fill)] text-white" : "text-[var(--fg)] hover:bg-[var(--line)]/40"}`}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -116,17 +140,17 @@ export function H2({ children, className = "" }: { children: ReactNode; classNam
 }
 
 export function Note({ children }: { children: ReactNode }) {
-  return <p className="my-1.5 text-[13px] text-[var(--muted)]">{children}</p>;
+  return <p className="my-1.5 text-sm text-[var(--muted)]">{children}</p>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="rounded-lg border border-dashed border-[var(--field-border)] p-3 text-[13px] text-[var(--muted)]">{children}</div>;
+  return <div className="rounded-lg border border-dashed border-[var(--field-border)] p-3 text-sm text-[var(--muted)]">{children}</div>;
 }
 
 export function Check({ label, checked, onChange }: { label: ReactNode; checked: boolean; onChange: (v: boolean) => void }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-      <input type="checkbox" className="size-5 accent-[var(--fg)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input type="checkbox" className="size-5 accent-[var(--accent-fill)]" checked={checked} onChange={(e) => onChange(e.target.checked)} />
       {label}
     </label>
   );

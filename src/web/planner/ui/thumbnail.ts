@@ -18,10 +18,13 @@ export interface ThumbPiece {
 
 export interface LayoutThumb {
   viewBox: string;
+  /** The floor finish's colour token, as on the floor overview. */
+  floor: string;
   rects: Rect[];
   /** Floor parts under the slope (ceiling below the flat part). */
   slope: Rect[];
-  fixtures: { rect: Rect; fill: string }[];
+  /** Posts, counters and other solid fixed parts. */
+  fixtures: Rect[];
   pieces: ThumbPiece[];
   /** Doors in use, as line segments [x1, y1, x2, y2]. */
   doors: [number, number, number, number][];
@@ -30,7 +33,8 @@ export interface LayoutThumb {
 const f2 = (v: number) => +v.toFixed(2);
 const pts = (a: [number, number][]) => a.map((p) => `${f2(p[0])},${f2(p[1])}`).join(" ");
 
-const FIXTURE_FILL: Partial<Record<string, string>> = { post: "#b8743a", counter: "#e0a060", radiator: "#bbbbbb", shelf: "#dddddd", chimney: "#cccccc" };
+/** Solid fixtures worth drawing at this size. */
+const FIXTURES: readonly string[] = ["post", "counter", "radiator", "shelf", "chimney"];
 
 export function layoutThumb(plan: FloorPlan, roomKey: string, placements: readonly Placement[], closedDoors: readonly string[]): LayoutThumb {
   const rects = roomRects(plan, roomKey);
@@ -49,8 +53,8 @@ export function layoutThumb(plan: FloorPlan, roomKey: string, placements: readon
 
   const inside = (r: Rect) => r[0] < b[2] && r[2] > b[0] && r[1] < b[3] && r[3] > b[1];
   const fixtures = plan.fixtures
-    .filter((f) => (f.roomKey ? f.roomKey === roomKey : inside(f.rect)) && f.solid && FIXTURE_FILL[f.kind])
-    .map((f) => ({ rect: f.rect, fill: FIXTURE_FILL[f.kind]! }));
+    .filter((f) => (f.roomKey ? f.roomKey === roomKey : inside(f.rect)) && f.solid && FIXTURES.includes(f.kind))
+    .map((f) => f.rect);
 
   const pieces = placements.map((p): ThumbPiece => {
     const corner = (a: number, c: number) => localToPlan(p, (a * p.w) / 2, (c * p.d) / 2);
@@ -84,5 +88,6 @@ export function layoutThumb(plan: FloorPlan, roomKey: string, placements: readon
       doors.push(alongX ? [o.from, mid, o.to, mid] : [mid, o.from, mid, o.to]);
     }
   }
-  return { viewBox, rects, slope, fixtures, pieces, doors };
+  const floor = `var(--plan-${plan.rooms.find((r) => r.key === roomKey)?.finish ?? "parquet"})`;
+  return { viewBox, floor, rects, slope, fixtures, pieces, doors };
 }
